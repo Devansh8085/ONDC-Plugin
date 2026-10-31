@@ -443,8 +443,8 @@ const itemsBlock = (order) => {
  */
 const documentsBlock = (order) => {
   const base = (settings.BPP_BASE_URI
-    || (settings.BPP_SUBSCRIBER_ID ? `https://${settings.BPP_SUBSCRIBER_ID}` : '')
-    || 'https://preprod.chaapakhana.com').replace(/\/+$/, '');
+    || (settings.BPP_SUBSCRIBER_ID ? `https://${settings.BPP_SUBSCRIBER_ID}` : '')).replace(/\/+$/, '');
+  if (!base) return []; // no public address configured yet: no invoice link rather than a wrong one
   return [{ url: `${base}/api/ondc/orders/${order.order_id}/invoice`, label: 'Invoice' }];
 };
 

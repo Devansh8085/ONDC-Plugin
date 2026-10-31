@@ -23,18 +23,19 @@ A complete **ONDC seller node** for an Express + MySQL + React website:
 
    | Step | What happens |
    |---|---|
-   | Welcome | Checks your project (backend, frontend, Node.js, packages) |
+   | Welcome | Checks your project. If the plugin needs packages your site doesn't have yet, **Install now** adds them (live progress) — the next step unlocks when they are in |
    | Install | Creates `backend/src/plugins` and `frontend/src/plugins` if needed, adds the plugin loaders, copies the plugin in, creates its database tables |
    | Credentials | ONDC keys, seller details, settlement account and grievance officer, saved to the plugin's own `.env` |
    | Database | Checks your tables against what the plugin needs |
    | MetaConsole AI | Only if your database is different: Gemini or Claude drafts SQL that only **adds** what's missing. You approve every statement |
    | Finish | Unlocks the ONDC console in your admin panel |
 
-Then restart your backend and frontend, and open **Admin → Sales channels → ONDC network**.
+When you press **Finish**, the wizard removes this `ONDC` folder from your project, since the plugin now lives in `backend/` and
+`frontend/`, and opens your website. Restart your backend and frontend, then open **Admin → Sales channels → ONDC network**.
 
 ## Updating
 
-Replace this `ONDC` folder with the new one and run `node ONDC/setup.js` again. The wizard sees the newer
+Put the new `ONDC` folder in your project root and run `node ONDC/setup.js` again. The wizard sees the newer
 version and offers **Update**:
 - the current version is backed up to `ONDC/backups/`
 - your plugin settings (`.env`) are kept
@@ -47,7 +48,7 @@ version and offers **Update**:
 | Backend | Express 4, `mysql2` (MySQL 8 or MariaDB 10.4+), `dotenv`, `axios`, staff login with roles (JWT) |
 | Frontend | React 18, React Router 6, Vite, Tailwind CSS 3, `lucide-react` |
 | Database | An e-commerce schema (products, variants, stock, orders). The wizard checks it; see `plugin/DATABASE.md` |
-| Optional | `@anthropic-ai/sdk` for Claude in MetaConsole AI. The wizard can install it. Gemini needs nothing |
+| Packages | Anything missing (e.g. `axios`, `react-router-dom`, `@anthropic-ai/sdk`) is installed by the wizard into your backend/frontend with npm — needs internet access |
 
 ## Safety
 
@@ -66,7 +67,7 @@ ONDC/
 ├── setup.js          the setup wizard (no dependencies)
 ├── setup-wizard/     its page
 ├── plugin/           the plugin itself, with CONFIGURATION.md, DATABASE.md, TROUBLESHOOTING.md and CHANGELOG.md
-└── backups/          created when you update
+└── backups/          created during an update (removed with the folder at Finish)
 ```
 
 Problems? See `plugin/TROUBLESHOOTING.md`.

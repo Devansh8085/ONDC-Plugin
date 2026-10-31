@@ -72,28 +72,103 @@ const cmpVersion = (a = '0', b = '0') => {
   return 0;
 };
 
+/* ───────────────────────── plugin dependencies ───────────────────────── */
+
+// Packages the plugin needs in the website's backend / frontend (oldest major that works).
+// Installed into the site itself, never bundled: a second copy of React would break the admin panel.
+const DEPS = [
+  { app: 'backend', name: 'express', major: 4 },
+  { app: 'backend', name: 'mysql2', major: 3 },
+  { app: 'backend', name: 'dotenv', major: 16 },
+  { app: 'backend', name: 'axios', major: 1 },
+  { app: 'backend', name: '@anthropic-ai/sdk', major: 1 },
+  { app: 'frontend', name: 'react', major: 18 },
+  { app: 'frontend', name: 'react-dom', major: 18 },
+  { app: 'frontend', name: 'react-router-dom', major: 6 },
+  { app: 'frontend', name: 'lucide-react', major: 0 }
+];
+const appDir = (app) => (app === 'backend' ? BACKEND : FRONTEND);
+const installedMajor = (dep) => {
+  const dir = appDir(dep.app);
+  const pj = dir && readJson(path.join(dir, 'node_modules', ...dep.name.split('/'), 'package.json'));
+  return pj && pj.version ? Number(String(pj.version).split('.')[0]) : null;
+};
+const missingDeps = () => DEPS.filter((d) => appDir(d.app)).filter((d) => {
+  const m = installedMajor(d);
+  return m === null || m < d.major;
+});
+
+// one background install at a time; the page polls its progress
+let depJob = { status: 'idle', total: 0, done: 0, startedAt: 0, stepStartedAt: 0, error: null };
+const EXPECTED_MS = 25000; // a typical single package install, for a smooth progress bar between packages
+
+const depProgress = () => {
+  const j = depJob;
+  if (j.status === 'done') return 100;
+  if (!j.total) return 0;
+  const within = j.status === 'running' ? Math.min(0.92, (Date.now() - j.stepStartedAt) / EXPECTED_MS) : 0;
+  return Math.min(99, Math.round(((j.done + within) / j.total) * 100));
+};
+
+const npmInstall = (dir, spec) => new Promise((resolve) => {
+  const win = process.platform === 'win32';
+  const child = spawn(win ? 'npm.cmd' : 'npm', ['install', spec, '--no-audit', '--no-fund', '--loglevel=error'], { cwd: dir, shell: win });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  child.on('error', (err) => resolve({ ok: false, out: err.message }));
+  child.on('close', (code) => resolve({ ok: code === 0, out }));
+});
+
+const startDepInstall = () => {
+  if (depJob.status === 'running') return;
+  const todo = missingDeps();
+  depJob = { status: todo.length ? 'running' : 'done', total: todo.length, done: 0, startedAt: Date.now(), stepStartedAt: Date.now(), error: null };
+  if (!todo.length) return;
+  (async () => {
+    for (const dep of todo) {
+      depJob.stepStartedAt = Date.now();
+      // "name@major" (no ^ — Windows' shell would eat it): npm picks the newest release of that major
+      const res = await npmInstall(appDir(dep.app), `${dep.name}@${dep.major || 'latest'}`);
+      if (!res.ok) {
+        depJob.status = 'error';
+        depJob.error = res.out.split(/\r?\n/).filter(Boolean).slice(-6).join('\n') || 'npm install failed';
+        console.error(`[setup] dependency install failed:\n${depJob.error}`);
+        return;
+      }
+      depJob.done += 1;
+    }
+    depJob.status = missingDeps().length ? 'error' : 'done';
+    if (depJob.status === 'error') depJob.error = 'Some dependencies are still missing after installing. Run npm install in the backend and frontend, then try again.';
+  })();
+};
+
+const depStatus = () => {
+  const missing = missingDeps().length;
+  return { status: depJob.status, percent: depProgress(), done: depJob.done, total: depJob.total, missing, ready: missing === 0, error: depJob.error };
+};
+
 const detect = () => {
   const pkg = packageInfo();
   const inst = isInstalled() ? installedInfo() || { version: '?' } : null;
   const nodeMajor = Number(process.versions.node.split('.')[0]);
-  const bpkg = BACKEND ? readJson(path.join(BACKEND, 'package.json')) || {} : {};
-  const deps = { ...bpkg.dependencies };
-  const has = (m) => BACKEND && exists(path.join(BACKEND, 'node_modules', m));
+  const missing = missingDeps().length;
   const loaders = {
     backend: Boolean(PLUGINS.backend && exists(path.join(PLUGINS.backend, 'index.js')) && exists(path.join(PLUGINS.backend, 'installer.js'))),
     frontend: Boolean(PLUGINS.frontend && exists(path.join(PLUGINS.frontend, 'index.js')))
   };
+  // install: not there yet · repair: plugin there but a loader is missing · update: this package is newer
+  // current: installed and complete (same or newer version) — nothing to install, just continue
   let mode = 'install';
   if (inst) {
-    const c = cmpVersion(pkg.version, inst.version);
-    mode = c > 0 ? 'update' : c === 0 ? 'reinstall' : 'downgrade';
+    if (!loaders.backend || !loaders.frontend) mode = 'repair';
+    else mode = cmpVersion(pkg.version, inst.version) > 0 ? 'update' : 'current';
   }
   const checks = [
     { key: 'backend', label: 'Backend found', ok: Boolean(BACKEND), detail: BACKEND ? rel(BACKEND) : 'No backend/ folder (or Express app) next to ONDC/' },
     { key: 'frontend', label: 'Frontend found', ok: Boolean(FRONTEND), detail: FRONTEND ? rel(FRONTEND) : 'No frontend/ folder (or Vite app) next to ONDC/' },
     { key: 'node', label: `Node.js ${process.versions.node}`, ok: nodeMajor >= 18, detail: nodeMajor >= 18 ? 'Version 18 or newer' : 'Needs Node.js 18 or newer' },
-    { key: 'modules', label: 'Backend packages installed', ok: Boolean(has('express') && has('mysql2') && has('dotenv')), detail: has('express') ? 'express, mysql2, dotenv' : 'Run npm install in the backend first' },
-    { key: 'stack', label: 'Express + MySQL backend', ok: Boolean(deps.express && deps.mysql2), detail: deps.mysql2 ? 'mysql2 found' : 'The plugin needs mysql2 (MySQL 8 / MariaDB 10.4+)' },
+    { key: 'deps', label: 'Plugin dependencies', ok: missing === 0, detail: missing === 0 ? 'Everything the plugin needs is installed' : `${missing} missing ${missing === 1 ? 'dependency' : 'dependencies'} for the plugin` },
     { key: 'loaders', label: 'Plugin loaders', ok: true, info: true, detail: loaders.backend && loaders.frontend ? 'Already set up' : 'Will be added in the next step' }
   ];
   const warnings = [];
@@ -103,7 +178,7 @@ const detect = () => {
     project: path.basename(ROOT), root: ROOT,
     package: { name: pkg.name || 'ONDC Network', version: pkg.version || null },
     installed: inst ? { version: inst.version } : null,
-    mode, loaders, checks, warnings,
+    mode, loaders, checks, warnings, deps: depStatus(),
     paths: { backend: BACKEND && rel(BACKEND), frontend: FRONTEND && rel(FRONTEND), pluginBackend: TARGET.backend && rel(TARGET.backend), pluginFrontend: TARGET.frontend && rel(TARGET.frontend) },
     ready: checks.filter((c) => !c.info).every((c) => c.ok)
   };
@@ -351,7 +426,36 @@ const touch = () => {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => { console.log('\nNo activity for 60 minutes — setup wizard stopped.'); process.exit(0); }, IDLE_MS);
 };
-const shutdown = () => setTimeout(() => { console.log('\nSetup finished — wizard stopped. You can close the browser tab.'); process.exit(0); }, 1500);
+const shutdown = (ms = 1500) => setTimeout(() => { console.log('\nSetup finished — wizard stopped.'); process.exit(0); }, ms);
+
+// Where to send the browser after setup: the frontend dev server (setup runs on a development copy),
+// else FRONTEND_URL from the site's .env, else Vite's default.
+const siteUrl = () => {
+  for (const name of ['vite.config.js', 'vite.config.mjs', 'vite.config.ts']) {
+    const file = FRONTEND && path.join(FRONTEND, name);
+    if (!file || !exists(file)) continue;
+    const m = /\bport\s*:\s*(\d{2,5})/.exec(fs.readFileSync(file, 'utf8'));
+    if (m) return `http://localhost:${m[1]}`;
+  }
+  return (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+};
+
+/**
+ * Remove this ONDC folder (setup.js, the wizard page, the package, backups) so the wizard can't be
+ * opened again. The plugin itself already lives in backend/ and frontend/. Guarded: only a folder
+ * named ONDC, directly in the project root, that holds this very setup.js.
+ */
+let finished = false;
+const removeSetupFolder = () => {
+  const ok = path.basename(HERE).toLowerCase() === 'ondc' && path.dirname(HERE) === ROOT && exists(path.join(HERE, 'setup.js')) && isInstalled();
+  if (!ok) return { removed: false, error: 'This folder does not look like the ONDC setup folder in a project root, so it was left alone.' };
+  try {
+    fs.rmSync(HERE, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    return { removed: !exists(HERE) };
+  } catch (err) {
+    return { removed: false, error: `${err.message} — close any program using it and delete it by hand.` };
+  }
+};
 
 const API = {
   'GET /api/detect': async () => detect(),
@@ -372,6 +476,12 @@ const API = {
     return { ...mc.getAiStatus(), config: (({ provider, model }) => ({ provider, model }))(mc.getAiConfig()), defaults: mc.DEFAULT_MODELS, sdk: sdkInstalled() };
   },
   'POST /api/ai/install-sdk': async () => installSdk(),
+  'GET /api/deps': async () => depStatus(),
+  'POST /api/deps/install': async () => {
+    if (!BACKEND || !FRONTEND) throw Object.assign(new Error('Backend and frontend must be found first.'), { status: 409 });
+    startDepInstall();
+    return depStatus();
+  },
   'POST /api/ai/propose': async (b) => {
     if (b.save_key && b.api_key) {
       saveEnv({ METACONSOLE_AI_PROVIDER: b.provider, [b.provider === 'claude' ? 'ANTHROPIC_API_KEY' : 'GEMINI_API_KEY']: b.api_key, ...(b.model ? { METACONSOLE_AI_MODEL: b.model } : {}) });
@@ -394,8 +504,16 @@ const API = {
     if (!schema.ready) throw Object.assign(new Error('The database still does not match what the plugin needs.'), { status: 409 });
     await plugin('install/state.js').markComplete();
     const env = plugin('install/checks.js').checkEnv();
-    shutdown();
-    return { done: true, env_ready: env.ready, paths: detect().paths };
+    finished = true;
+    return { done: true, env_ready: env.ready, paths: detect().paths, redirect: siteUrl() };
+  },
+  // after Finish: delete the ONDC folder, then stop (the page keeps running in the browser and redirects)
+  'POST /api/cleanup': async () => {
+    if (!finished) throw Object.assign(new Error('Finish the setup first.'), { status: 409 });
+    const result = removeSetupFolder();
+    console.log(result.removed ? `\nRemoved ${HERE}` : `\nCould not remove ${HERE}: ${result.error}`);
+    shutdown(800);
+    return { ...result, folder: rel(HERE), redirect: siteUrl() };
   }
 };
 

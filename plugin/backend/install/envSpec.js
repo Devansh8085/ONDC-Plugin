@@ -55,7 +55,7 @@ const GROUPS = [
     vars: [
       { name: 'SELLER_NAME', required: true, hint: 'Registered business name.' },
       { name: 'SELLER_CODE', hint: 'Short provider code, e.g. YOURSTORE.' },
-      { name: 'SELLER_CITY', required: true, example: 'std:0755', hint: 'ONDC city code (std:<STD code>).', check: (v) => (/^std:\d{2,5}$/.test(v) ? null : 'Expected std:<STD code>, e.g. std:011.') },
+      { name: 'SELLER_CITY', required: true, hint: 'ONDC city code: std:<STD code>, e.g. std:011 for Delhi.', check: (v) => (/^std:\d{2,5}$/.test(v) ? null : 'Expected std:<STD code>, e.g. std:011.') },
       { name: 'SELLER_GST', required: true, hint: '15-character GSTIN.', check: (v) => (/^[0-9A-Z]{15}$/.test(v.toUpperCase()) ? null : 'A GSTIN has 15 characters.') },
       { name: 'SELLER_PAN', hint: '10-character PAN.' },
       { name: 'SELLER_SUPPORT_EMAIL', required: true, check: isEmail },

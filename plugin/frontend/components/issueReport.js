@@ -49,7 +49,7 @@ const table = (head, rows) => `
   <table class="grid"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
   <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 
-export function buildIssueReportHtml(issue, { seller = 'Chaapakhana' } = {}) {
+export function buildIssueReportHtml(issue, { seller = 'Seller' } = {}) {
   const actions = issue.actions || [];
   const parties = issue.parties || [];
   const items = issue.items || [];
