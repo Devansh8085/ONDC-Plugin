@@ -26,7 +26,7 @@ const ctx = require('./context');
 const transport = require('./transport');
 const orderRepo = require('./orderRepo');
 const lifecycle = require('./lifecycle');
-const { one } = require('./db');
+const { getConnector } = require('./connector');
 
 // One promise chain per order id. Entries are dropped once their chain settles.
 const chains = new Map();
@@ -209,7 +209,7 @@ const pushStatusForOrderId = async (orderId, { force = false } = {}) => serial(S
  */
 const pushStatusForLocalOrder = async (localOrderId, { force = false } = {}) => {
   if (!localOrderId) return false;
-  const local = await one('SELECT id, channel, status FROM orders WHERE id = ?', [localOrderId]);
+  const local = await getConnector().getOrderBrief(localOrderId);
   if (!local || local.channel !== 'ondc_isn') return false;
   const order = await orderRepo.findOrderByLocalId(local.id);
   if (!order) return false;

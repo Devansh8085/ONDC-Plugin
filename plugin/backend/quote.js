@@ -21,7 +21,9 @@
  * price = final_price, stock = SUM(inventory_stock.quantity_available).
  */
 const { settings } = require('./config');
-const { all, rupees, pool } = require('./db');
+const { rupees, pool } = require('./db');
+const { getConnector } = require('./connector');
+const canonical = require('./connector/canonical');
 const catalog = require('./catalog');
 const host = require('./host');
 
@@ -34,10 +36,6 @@ const LOCATION_ID = 'L1';
 const ERR_ITEM_NOT_FOUND = '30004'; // not in our catalogue (or withdrawn from the network)
 const ERR_QUANTITY_UNAVAILABLE = '40002'; // exists, but not in the quantity asked for
 const ERR_NOT_SERVICEABLE = '30009'; // the courier does not deliver to the buyer's pincode
-
-// Pack-of-two items (published as "<sku>_2" by the workbench variant flow) are
-// the same variant at twice the quantity and price.
-const PACK_SUFFIX = '_2';
 
 /** [[itemId, count]] from the inbound order, counts coerced to positive ints. */
 const requestedItems = (order) => {
@@ -61,33 +59,13 @@ const requestedItems = (order) => {
  * Returns { [itemId]: { ...row, multiplier } }.
  */
 const variantsByItemId = async (itemIds) => {
-  const candidates = new Set();
-  for (const id of itemIds) {
-    candidates.add(id);
-    if (id.endsWith(PACK_SUFFIX)) candidates.add(id.slice(0, -PACK_SUFFIX.length));
-  }
-  if (!candidates.size) return {};
-  // Same eligibility and stock arithmetic as catalog.loadCatalogProducts: stock
-  // in an inactive warehouse is not stock we can ship.
-  const rows = await all(
-    `SELECT v.id AS variant_id, v.sku, v.variant_name, v.product_id, v.final_price,
-            p.title, p.hsn_code, p.tax_rate_percent, p.base_price, p.compare_at_price,
-            (SELECT COALESCE(SUM(CASE WHEN w.id IS NULL OR w.is_active = 1 THEN s.quantity_available ELSE 0 END), 0)
-               FROM inventory_stock s LEFT JOIN warehouses w ON w.id = s.warehouse_id
-              WHERE s.variant_id = v.id) AS stock
-       FROM product_variants v
-       JOIN products p ON p.id = v.product_id
-      WHERE v.sku IN (?) AND v.is_active = 1 AND p.ondc_enabled = 1
-        AND ${catalog.storefrontEligibleConditions().join(' AND ')}`,
-    [[...candidates]],
-  );
+  if (!itemIds.length) return {};
+  const rows = await getConnector().quoteVariants(canonical.candidateSkus(itemIds));
   const bySku = new Map(rows.map((r) => [String(r.sku), r]));
   const out = {};
   for (const id of itemIds) {
-    if (bySku.has(id)) out[id] = { ...bySku.get(id), multiplier: 1 };
-    else if (id.endsWith(PACK_SUFFIX) && bySku.has(id.slice(0, -PACK_SUFFIX.length))) {
-      out[id] = { ...bySku.get(id.slice(0, -PACK_SUFFIX.length)), multiplier: 2 };
-    }
+    const hit = canonical.resolveItem(bySku, id);
+    if (hit) out[id] = { ...hit.variant, multiplier: hit.multiplier };
   }
   return out;
 };

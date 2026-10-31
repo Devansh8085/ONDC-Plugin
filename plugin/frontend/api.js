@@ -97,6 +97,17 @@ export const ondcInstallApi = {
   reset: () => post('/install/reset')
 };
 
+/** Data mapping (ondc.mapping.json): connect a site whose tables differ, without changing them. */
+export const ondcMappingApi = {
+  state: () => get('/install/mapping'),
+  validate: (mapping) => post('/install/mapping/validate', { mapping }),
+  preview: (mapping) => post('/install/mapping/preview', { mapping }),
+  dryRun: (mapping) => post('/install/mapping/dry-run', { mapping }),
+  draft: (body = {}) => api.post(`${BASE}/install/mapping/draft`, body, { timeout: AI_TIMEOUT }).then(unwrap),
+  save: (mapping) => post('/install/mapping/save', { mapping }),
+  remove: () => post('/install/mapping/remove')
+};
+
 // ── Plain request functions ──────────────────────────────────────────────────
 
 export const ondcAdminApi = {

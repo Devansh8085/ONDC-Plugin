@@ -24,7 +24,9 @@ const quoteBuilder = require('./quote');
 const catalog = require('./catalog');
 const { paymentBlock, settlementConfigured } = require('./settlement');
 const orderRepo = require('./orderRepo');
-const { pool, toPaise, now } = require('./db');
+const { toPaise, now } = require('./db');
+const { getConnector } = require('./connector');
+const canonical = require('./connector/canonical');
 
 // ONDC error codes used here.
 const ERR_SETTLEMENT_MISSING = '31002'; // we cannot be settled — refuse rather than take money blind
@@ -177,8 +179,6 @@ const buildOnConfirm = async (order, inbound) => {
 // Persistence
 // ─────────────────────────────────────────────────────────────────────────────
 
-const clip = (value, max) => String(value ?? '').slice(0, max);
-
 /** ONDC location (+ contact) -> the address JSON shape D2C orders store. */
 const localAddress = (location, contact = {}, fallbackName = '') => {
   const loc = location && typeof location === 'object' ? location : {};
@@ -216,189 +216,76 @@ const breakupPaise = (breakup, types) => breakup
  */
 const createLocalOrder = async (body, context, inboundOrder) => {
   const ondcOrderId = String(body.id);
-  const conn = await pool.getConnection();
-  const lockName = `ondc_confirm:${ondcOrderId}`.slice(0, 64);
-  let locked = false;
-  try {
-    const [[lockRow]] = await conn.query('SELECT GET_LOCK(?, 10) AS got', [lockName]);
-    locked = Boolean(lockRow && Number(lockRow.got) === 1);
-    if (!locked) throw new Error(`could not take lock ${lockName}`);
+  const breakup = Array.isArray(body.quote?.breakup) ? body.quote.breakup : [];
+  const itemLines = breakup.filter((b) => b['@ondc/org/title_type'] === 'item'
+    && parseInt(b['@ondc/org/item_quantity']?.count, 10) > 0);
 
-    await conn.beginTransaction();
-    try {
-      const [[existing]] = await conn.query(
-        'SELECT id FROM orders WHERE channel = ? AND channel_order_id = ? LIMIT 1 FOR UPDATE',
-        [CHANNEL, ondcOrderId],
-      );
-      if (existing) {
-        await conn.commit();
-        console.log(`[ondc.order] ${ondcOrderId} already linked to local order ${existing.id}; not creating another`);
-        return existing.id;
-      }
+  // Resolve each item id (variant SKU, or "<sku>_2" for a pack of two) the way
+  // the quote did. Runs inside the connector's transaction, after its
+  // already-linked check, so a retry of an existing order never gets here.
+  const buildLines = (bySku) => {
+    if (!itemLines.length) throw new Error('confirmed quote has no item lines');
+    return itemLines.map((b) => {
+      const itemId = String(b['@ondc/org/item_id']);
+      const hit = canonical.resolveItem(bySku, itemId);
+      if (!hit) throw new Error(`item ${itemId} no longer resolves to a variant`);
+      const { variant, multiplier } = hit;
+      const count = parseInt(b['@ondc/org/item_quantity'].count, 10);
+      const quantity = count * multiplier;
+      const linePaise = toPaise(b.price?.value);
+      const taxPaise = breakup
+        .filter((t) => t['@ondc/org/title_type'] === 'tax' && String(t['@ondc/org/item_id']) === itemId)
+        .reduce((sum, t) => sum + toPaise(t.price?.value), 0);
+      return {
+        variant,
+        quantity,
+        unitPaise: Math.round(linePaise / quantity),
+        linePaise,
+        taxPaise,
+        taxRate: quoteBuilder.gstPercentOf(variant),
+      };
+    });
+  };
 
-      const breakup = Array.isArray(body.quote?.breakup) ? body.quote.breakup : [];
-      const itemLines = breakup.filter((b) => b['@ondc/org/title_type'] === 'item'
-        && parseInt(b['@ondc/org/item_quantity']?.count, 10) > 0);
-      if (!itemLines.length) throw new Error('confirmed quote has no item lines');
+  // subtotal + tax + shipping - discount = quote total. Delivery, packing and
+  // any other charge line count as shipping.
+  const totals = {
+    subtotalPaise: breakupPaise(breakup, ['item']),
+    taxPaise: breakupPaise(breakup, ['tax']),
+    discountPaise: Math.abs(breakupPaise(breakup, ['discount'])),
+    shippingPaise: breakup
+      .filter((b) => !['item', 'tax', 'discount'].includes(b['@ondc/org/title_type']))
+      .reduce((sum, b) => sum + toPaise(b.price?.value), 0),
+    totalPaise: toPaise(body.quote?.price?.value),
+  };
 
-      // Resolve each item id (variant SKU, or "<sku>_2" for a pack of two) the
-      // way the quote did. Not gated on is_active: the order is already placed.
-      const candidates = new Set();
-      for (const b of itemLines) {
-        const id = String(b['@ondc/org/item_id']);
-        candidates.add(id);
-        if (id.endsWith('_2')) candidates.add(id.slice(0, -2));
-      }
-      const [variantRows] = await conn.query(
-        `SELECT v.id AS variant_id, v.sku, v.variant_name, v.product_id, p.title, p.hsn_code, p.tax_rate_percent
-           FROM product_variants v JOIN products p ON p.id = v.product_id
-          WHERE v.sku IN (?)`,
-        [[...candidates]],
-      );
-      const bySku = new Map(variantRows.map((r) => [String(r.sku), r]));
+  const billing = body.billing || {};
+  const inboundEnd = ((inboundOrder?.fulfillments || [])[0] || {}).end || {};
+  const outEnd = ((body.fulfillments || [])[0] || {}).end || {};
+  const end = Object.keys(inboundEnd).length ? inboundEnd : outEnd;
+  const contact = end.contact || {};
 
-      const lines = itemLines.map((b) => {
-        const itemId = String(b['@ondc/org/item_id']);
-        let variant = bySku.get(itemId);
-        let multiplier = 1;
-        if (!variant && itemId.endsWith('_2')) {
-          variant = bySku.get(itemId.slice(0, -2));
-          multiplier = 2;
-        }
-        if (!variant) throw new Error(`item ${itemId} no longer resolves to a variant`);
-        const count = parseInt(b['@ondc/org/item_quantity'].count, 10);
-        const quantity = count * multiplier;
-        const linePaise = toPaise(b.price?.value);
-        const taxPaise = breakup
-          .filter((t) => t['@ondc/org/title_type'] === 'tax' && String(t['@ondc/org/item_id']) === itemId)
-          .reduce((sum, t) => sum + toPaise(t.price?.value), 0);
-        return {
-          variant,
-          quantity,
-          unitPaise: Math.round(linePaise / quantity),
-          linePaise,
-          taxPaise,
-          taxRate: quoteBuilder.gstPercentOf(variant),
-        };
-      });
-
-      // subtotal + tax + shipping - discount = quote total. Delivery, packing and
-      // any other charge line count as shipping.
-      const subtotalPaise = breakupPaise(breakup, ['item']);
-      const taxPaiseTotal = breakupPaise(breakup, ['tax']);
-      const discountPaise = Math.abs(breakupPaise(breakup, ['discount']));
-      const shippingPaise = breakup
-        .filter((b) => !['item', 'tax', 'discount'].includes(b['@ondc/org/title_type']))
-        .reduce((sum, b) => sum + toPaise(b.price?.value), 0);
-      const totalPaise = toPaise(body.quote.price.value);
-
-      const billing = body.billing || {};
-      const inboundEnd = ((inboundOrder?.fulfillments || [])[0] || {}).end || {};
-      const outEnd = ((body.fulfillments || [])[0] || {}).end || {};
-      const end = Object.keys(inboundEnd).length ? inboundEnd : outEnd;
-      const contact = end.contact || {};
-      const customerName = billing.name || end.person?.name || 'ONDC Buyer';
-      const customerEmail = billing.email || contact.email || '';
-      const customerPhone = billing.phone || contact.phone || '';
-      const shippingAddress = localAddress(end.location, contact, end.person?.name || billing.name);
-      const billingAddress = localAddress(
-        { address: billing.address || {} }, { phone: billing.phone }, billing.name,
-      );
-      const paymentStatus = ondcPaymentStatusToLocal(body.payment?.status);
-
-      // order_number is UNIQUE; a collision on the random part is retried.
-      let localId = null;
-      let orderNumber = null;
-      for (let attempt = 0; attempt < 5 && !localId; attempt += 1) {
-        orderNumber = `ONDC-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
-        try {
-          const [result] = await conn.query(
-            `INSERT INTO orders (
-               order_number, user_id, channel, channel_order_id, subtotal_amount, tax_amount,
-               shipping_fee, discount_amount, total_amount, currency, status, payment_status,
-               payment_gateway, customer_name, customer_email, customer_phone,
-               shipping_address_json, billing_address_json
-             ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, 'INR', 'confirmed', ?, ?, ?, ?, ?, ?, ?)`,
-            [
-              orderNumber, CHANNEL, ondcOrderId,
-              (subtotalPaise / 100).toFixed(2), (taxPaiseTotal / 100).toFixed(2),
-              (shippingPaise / 100).toFixed(2), (discountPaise / 100).toFixed(2), (totalPaise / 100).toFixed(2),
-              paymentStatus, PAYMENT_GATEWAY,
-              clip(customerName, 150), clip(customerEmail, 191), clip(customerPhone, 20),
-              JSON.stringify(shippingAddress), JSON.stringify(billingAddress),
-            ],
-          );
-          localId = result.insertId;
-        } catch (err) {
-          if (err.code !== 'ER_DUP_ENTRY' || attempt === 4) throw err;
-        }
-      }
-
-      for (const line of lines) {
-        const v = line.variant;
-        await conn.query(
-          `INSERT INTO order_items (
-             order_id, product_id, variant_id, product_title, variant_name,
-             sku, unit_price, quantity, tax_rate, tax_amount, total_price, hsn_code
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            localId, v.product_id, v.variant_id, clip(v.title || v.sku, 255), clip(v.variant_name || '', 150),
-            v.sku, (line.unitPaise / 100).toFixed(2), line.quantity, line.taxRate,
-            (line.taxPaise / 100).toFixed(2), ((line.linePaise + line.taxPaise) / 100).toFixed(2),
-            v.hsn_code || '5208',
-          ],
-        );
-
-        // Take the stock from the primary warehouse row that can cover the line,
-        // else whichever holds the most.
-        const [[stock]] = await conn.query(
-          `SELECT s.warehouse_id, s.quantity_on_hand, s.quantity_available
-             FROM inventory_stock s JOIN warehouses w ON w.id = s.warehouse_id
-            WHERE s.variant_id = ?
-            ORDER BY (s.quantity_available >= ?) DESC, w.is_primary DESC, s.quantity_available DESC
-            LIMIT 1 FOR UPDATE`,
-          [v.variant_id, line.quantity],
-        );
-        if (!stock) {
-          console.warn(`[ondc.order] ${ondcOrderId}: variant ${v.sku} has no inventory row; stock not decremented`);
-          continue;
-        }
-        if (Number(stock.quantity_available) < line.quantity) {
-          console.warn(`[ondc.order] ${ondcOrderId}: ${v.sku} oversold (available ${stock.quantity_available}, sold ${line.quantity})`);
-        }
-        await conn.query(
-          'UPDATE inventory_stock SET quantity_on_hand = quantity_on_hand - ? WHERE warehouse_id = ? AND variant_id = ?',
-          [line.quantity, stock.warehouse_id, v.variant_id],
-        );
-        // reference_order_id is the local order_number, as for D2C, so the
-        // admin cancel/restock path finds these rows.
-        await conn.query(
-          `INSERT INTO inventory_transactions (
-             warehouse_id, variant_id, transaction_type, quantity_delta, balance_after, reference_order_id, notes
-           ) VALUES (?, ?, 'ondc_sale', ?, ?, ?, ?)`,
-          [
-            stock.warehouse_id, v.variant_id, -line.quantity, Number(stock.quantity_on_hand) - line.quantity,
-            orderNumber, `ONDC order ${ondcOrderId} (${context.bap_id || 'unknown buyer app'}) #${orderNumber}`,
-          ],
-        );
-      }
-
-      await conn.query(
-        'INSERT INTO order_status_history (order_id, status, comment) VALUES (?, ?, ?)',
-        [localId, 'confirmed', `ONDC order ${ondcOrderId} confirmed via ${context.bap_id || 'buyer app'}.`],
-      );
-
-      await conn.commit();
-      console.log(`[ondc.order] ${ondcOrderId} -> local order ${orderNumber} (#${localId})`);
-      return localId;
-    } catch (err) {
-      await conn.rollback().catch(() => {});
-      throw err;
-    }
-  } finally {
-    if (locked) await conn.query('SELECT RELEASE_LOCK(?)', [lockName]).catch(() => {});
-    conn.release();
-  }
+  const result = await getConnector().createOrder({
+    channel: CHANNEL,
+    channelOrderId: ondcOrderId,
+    paymentGateway: PAYMENT_GATEWAY,
+    paymentStatus: ondcPaymentStatusToLocal(body.payment?.status),
+    candidateSkus: canonical.candidateSkus(itemLines.map((b) => b['@ondc/org/item_id'])),
+    buildLines,
+    totals,
+    customer: {
+      name: billing.name || end.person?.name || 'ONDC Buyer',
+      email: billing.email || contact.email || '',
+      phone: billing.phone || contact.phone || '',
+    },
+    shippingAddress: localAddress(end.location, contact, end.person?.name || billing.name),
+    billingAddress: localAddress({ address: billing.address || {} }, { phone: billing.phone }, billing.name),
+    saleNote: (orderNumber) => `ONDC order ${ondcOrderId} (${context.bap_id || 'unknown buyer app'}) #${orderNumber}`,
+    historyComment: `ONDC order ${ondcOrderId} confirmed via ${context.bap_id || 'buyer app'}.`,
+  });
+  if (result.created) console.log(`[ondc.order] ${ondcOrderId} -> local order ${result.orderNumber} (#${result.localOrderId})`);
+  else console.log(`[ondc.order] ${ondcOrderId} already linked to local order ${result.localOrderId}; not creating another`);
+  return result.localOrderId;
 };
 
 /**

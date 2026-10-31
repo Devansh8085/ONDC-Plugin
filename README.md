@@ -47,7 +47,7 @@ version and offers **Update**:
 | Node.js | 18 or newer |
 | Backend | Express 4, `mysql2` (MySQL 8 or MariaDB 10.4+), `dotenv`, `axios`, staff login with roles (JWT) |
 | Frontend | React 18, React Router 6, Vite, Tailwind CSS 3, `lucide-react` |
-| Database | An e-commerce schema (products, variants, stock, orders). The wizard checks it; see `plugin/DATABASE.md` |
+| Database | Any MySQL/MariaDB e-commerce schema. A site with the layout in `plugin/DATABASE.md` works directly; any other schema is connected through `ondc.mapping.json`, with no code or table changes (see `plugin/CONNECTING-YOUR-DATA.md`) |
 | Packages | Anything missing (e.g. `axios`, `react-router-dom`, `@anthropic-ai/sdk`) is installed by the wizard into your backend/frontend with npm — needs internet access |
 
 ## Safety
@@ -66,7 +66,8 @@ version and offers **Update**:
 ONDC/
 ├── setup.js          the setup wizard (no dependencies)
 ├── setup-wizard/     its page
-├── plugin/           the plugin itself, with CONFIGURATION.md, DATABASE.md, TROUBLESHOOTING.md and CHANGELOG.md
+├── plugin/           the plugin itself, with CONFIGURATION.md, DATABASE.md, CONNECTING-YOUR-DATA.md,
+│                     ondc.mapping.example.json, TROUBLESHOOTING.md and CHANGELOG.md
 └── backups/          created during an update (removed with the folder at Finish)
 ```
 

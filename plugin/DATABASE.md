@@ -124,6 +124,8 @@ Tracking timeline on the admin ONDC order-detail screen.
 - `ondc_settlements`
 - `ondc_catalog_rejections`
 - `ondc_plugin_state`
+- `ondc_product_settings`
+- `ondc_order_links`
 - column `products.ondc_enabled`
 - column `products.ondc_metadata`
 

@@ -494,6 +494,29 @@ const API = {
       throw Object.assign(new Error(err.message), { status: err.status || 502 });
     }
   },
+  // Data mapping: connect a site whose tables differ, without changing them (install/mapping.js)
+  'GET /api/mapping': async () => {
+    await runMigrations(); // the mapping connector's own tables
+    return plugin('install/mapping.js').state();
+  },
+  'POST /api/mapping/validate': async (b) => plugin('install/mapping.js').check(b.mapping),
+  'POST /api/mapping/preview': async (b) => plugin('install/mapping.js').preview(b.mapping, 5),
+  'POST /api/mapping/dry-run': async (b) => plugin('install/mapping.js').dryRun(b.mapping),
+  'POST /api/mapping/save': async (b) => {
+    const result = await plugin('install/mapping.js').save(b.mapping);
+    return { ...result, schema: publicSchema(await plugin('install/checks.js').checkSchema()) };
+  },
+  'POST /api/mapping/remove': async () => ({ ...plugin('install/mapping.js').remove(), schema: publicSchema(await plugin('install/checks.js').checkSchema()) }),
+  'POST /api/mapping/draft': async (b) => {
+    if (b.save_key && b.api_key) {
+      saveEnv({ METACONSOLE_AI_PROVIDER: b.provider, [b.provider === 'claude' ? 'ANTHROPIC_API_KEY' : 'GEMINI_API_KEY']: b.api_key, ...(b.model ? { METACONSOLE_AI_MODEL: b.model } : {}) });
+    }
+    try {
+      return await plugin('install/mapping.js').draft({ provider: b.provider, apiKey: b.api_key, model: b.model, notes: b.notes });
+    } catch (err) {
+      throw Object.assign(new Error(err.message), { status: err.status || 502 });
+    }
+  },
   'POST /api/sql/check': async (b) => ({ statements: (b.statements || []).slice(0, 100).map((sql, i) => ({ id: i + 1, ...plugin('install/sqlGuard.js').check(sql) })) }),
   'POST /api/sql/apply': async (b) => {
     const results = await applySql(Array.isArray(b.statements) ? b.statements : []);

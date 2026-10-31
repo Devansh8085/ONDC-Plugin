@@ -36,7 +36,8 @@
  */
 const { settings, placeholdersActive, defaultDomain } = require('./config');
 const { catalogIso } = require('./context');
-const { json, toPaise, rupees, all } = require('./db');
+const { json, toPaise, rupees } = require('./db');
+const { getConnector } = require('./connector');
 
 // Catalogue-level fulfilment modes, read from ONDC_FULFILLMENT_MODES. Ids are
 // referenced by each item and must stay stable: a buyer app carries the id it
@@ -725,55 +726,19 @@ const bppDescriptor = (image = '') => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * The ONDC candidate pool, as SQL conditions on `products p`. Shared by the
- * admin console and on_search so the two never disagree about what is on the
- * network. `ondc_enabled` is deliberately NOT here: the console must still be
- * able to SHOW a product the operator has switched off.
+ * The ONDC candidate pool, as SQL conditions on `products p` (native schema). Kept here for
+ * callers that still build their own SQL; the connector owns the real query.
  */
-const storefrontEligibleConditions = () => ['p.is_published = 1'];
+const { storefrontEligibleConditions } = require('./connector/native');
 
 /**
  * Eligible products with `variants` (each with summed `stock` and
  * `stock_updated_at`), `images` (raw URLs, primary first), the shop
  * category's name/ondc code, and `ondc_metadata` parsed.
  */
-const loadCatalogProducts = async ({ domain = null, includeDisabled = false } = {}) => {
-  const where = [...storefrontEligibleConditions()];
-  const params = [];
-  if (!includeDisabled) where.push('p.ondc_enabled = 1');
-  if (domain) {
-    where.push('p.ondc_domain = ?');
-    params.push(domain);
-  }
-  const products = await all(
-    `SELECT p.*, c.name AS category_name, c.slug AS category_slug, c.ondc_category_code AS category_ondc_code
-       FROM products p
-       LEFT JOIN categories c ON c.id = p.category_id
-      WHERE ${where.join(' AND ')}
-      ORDER BY p.title, p.id`,
-    params,
-  );
+const loadCatalogProducts = async ({ domain = null, includeDisabled = false, connector = getConnector() } = {}) => {
+  const { products, variants, images } = await connector.listCatalog({ domain, includeDisabled });
   if (!products.length) return [];
-  const ids = products.map((p) => p.id);
-
-  const variants = await all(
-    `SELECT v.*,
-            COALESCE(SUM(CASE WHEN w.id IS NULL OR w.is_active = 1 THEN s.quantity_available ELSE 0 END), 0) AS stock,
-            MAX(s.updated_at) AS stock_updated_at
-       FROM product_variants v
-       LEFT JOIN inventory_stock s ON s.variant_id = v.id
-       LEFT JOIN warehouses w ON w.id = s.warehouse_id
-      WHERE v.product_id IN (?)
-      GROUP BY v.id
-      ORDER BY v.product_id, v.id`,
-    [ids],
-  );
-  const images = await all(
-    `SELECT product_id, image_url FROM product_images
-      WHERE product_id IN (?)
-      ORDER BY product_id, is_primary DESC, sort_order, id`,
-    [ids],
-  );
 
   const byId = new Map(products.map((p) => [String(p.id), p]));
   for (const p of products) {
@@ -809,10 +774,10 @@ const varyingAttrs = (variants) => {
 };
 
 /** The full `message.catalog` for on_search, for one domain. */
-const buildCatalog = async ({ domain } = {}) => {
+const buildCatalog = async ({ domain, connector } = {}) => {
   const wanted = domain || defaultDomain();
   const usePlaceholders = placeholdersActive();
-  const products = await loadCatalogProducts({ domain: wanted });
+  const products = await loadCatalogProducts({ domain: wanted, connector });
   const logo = sellerLogo();
 
   const items = [];

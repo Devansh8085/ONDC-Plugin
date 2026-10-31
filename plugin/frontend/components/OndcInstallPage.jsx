@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Database, Download,
-  KeyRound, Play, RefreshCw, Rocket, ShieldCheck, Sparkles, Table2, Terminal, Wand2, XCircle
+  KeyRound, Link2, Play, RefreshCw, Rocket, ShieldCheck, Sparkles, Table2, Terminal, Wand2, XCircle
 } from 'lucide-react';
 import { ondcInstallApi, ondcErrorMessage } from '../api';
 import { notify } from '../host';
@@ -355,6 +355,11 @@ function DbStep({ onBack, onNext, onAi, schema, setSchema }) {
           </button>
         )}>
         {error && <ErrorNote className="mb-4">{error}</ErrorNote>}
+        {schema?.connector === 'mapping' && (
+          schema.mapping.ok
+            ? <Note tone="ok" icon={CheckCircle2} className="mb-4">Connected through your <Link to={`${ONDC_BASE}/mapping`} className="underline font-semibold">data mapping</Link>: the plugin reads and writes your own tables as they are, so the standard layout below does not apply.</Note>
+            : <Note tone="error" icon={AlertTriangle} className="mb-4">Your <Link to={`${ONDC_BASE}/mapping`} className="underline font-semibold">data mapping</Link> has {schema.mapping.errors.length} error(s).</Note>
+        )}
         {!schema ? <Spinner label="Reading the database structure…" /> : <SchemaReport schema={schema} />}
       </Section>
 
@@ -366,7 +371,6 @@ function DbStep({ onBack, onNext, onAi, schema, setSchema }) {
             <div className="space-y-3">
               <Note tone="warn" icon={AlertTriangle}>
                 Missing: {[...schema.plugin.missing_tables, ...schema.plugin.missing_columns].join(', ')}.
-                {!hostOk && ' Fix the website tables first — the plugin migration needs products.ondc_domain.'}
               </Note>
               <button type="button" className={btn.primary} onClick={migrate} disabled={busy === 'migrate'}>
                 <Play size={14} /> {busy === 'migrate' ? 'Creating…' : 'Create plugin tables now'}
@@ -377,13 +381,31 @@ function DbStep({ onBack, onNext, onAi, schema, setSchema }) {
       )}
 
       {schema && !hostOk && (
+        <Card className="relative overflow-hidden p-6 sm:p-7 !bg-gradient-to-br from-[#C20018] to-[#8A0012] !border-[#C20018] text-white">
+          <div className="relative flex flex-col lg:flex-row lg:items-center gap-5">
+            <span className="o-ico dark !w-14 !h-14 ring-1 ring-white/15"><Link2 size={24} /></span>
+            <div className="flex-1 min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#F7EFD9]">Recommended · no database changes</p>
+              <h3 className="mt-1 font-display text-[24px] leading-tight">Map your data</h3>
+              <p className="mt-1.5 text-[13px] text-white/80 max-w-2xl">
+                Tell the plugin where your products, stock and orders live. Your tables and code stay exactly as they are; MetaConsole AI can draft the mapping for you.
+              </p>
+            </div>
+            <Link to={`${ONDC_BASE}/mapping`} className="o-btn !bg-white !text-[#C20018] hover:!bg-[#FBEAEC] flex-shrink-0">
+              <Link2 size={16} /> Map my data
+            </Link>
+          </div>
+        </Card>
+      )}
+
+      {schema && !hostOk && (
         <Card className="relative overflow-hidden p-6 sm:p-7 !bg-gradient-to-br from-[#352414] to-[#24170B] !border-[#352414] text-white">
           <div className="absolute -right-10 -top-10 w-48 h-48 rounded-full bg-[#C20018]/30 blur-3xl" aria-hidden="true" />
           <div className="relative flex flex-col lg:flex-row lg:items-center gap-5">
             <span className="o-ico dark !w-14 !h-14 ring-1 ring-white/15"><Wand2 size={24} /></span>
             <div className="flex-1 min-w-0">
               <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#C2A14A]">The structure does not match</p>
-              <h3 className="mt-1 font-display text-[24px] leading-tight">Fix this with MetaConsole AI</h3>
+              <h3 className="mt-1 font-display text-[24px] leading-tight">Or change the database with MetaConsole AI</h3>
               <p className="mt-1.5 text-[13px] text-white/75 max-w-2xl">
                 MetaConsole AI reads your table structure (never your data) and drafts SQL that adds what the plugin needs — new columns, mirrored columns or mapping views — without touching what your website already uses. You review every statement before anything runs.
               </p>

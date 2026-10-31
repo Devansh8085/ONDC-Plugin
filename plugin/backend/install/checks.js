@@ -10,6 +10,8 @@ const signing = require('../signing');
 const { getPluginEnvPath, readPluginEnvFile } = require('../env');
 const envSpec = require('./envSpec');
 const { TABLES, PLUGIN_TABLES, PLUGIN_COLUMNS } = require('./schemaSpec');
+const getConnectorFiles = () => require('../connector');
+const { validate } = require('../connector/validate');
 
 /* ---------- environment ---------- */
 
@@ -141,19 +143,34 @@ const checkSchema = async () => {
     return out;
   });
 
+  // With ondc.mapping.json the site's own tables are read through the mapping: the mapping must validate,
+  // and the native table list and products.ondc_* columns no longer apply.
+  const mappingFile = getConnectorFiles().MAPPING_FILE;
+  let mapping = null;
+  if (fs.existsSync(mappingFile)) {
+    try {
+      const v = await validate(JSON.parse(fs.readFileSync(mappingFile, 'utf8')));
+      mapping = { active: true, ok: v.ok, errors: v.errors, warnings: v.warnings };
+    } catch (err) {
+      mapping = { active: true, ok: false, errors: [{ path: '', message: `ondc.mapping.json: ${err.message}` }], warnings: [] };
+    }
+  }
+
   const plugin = {
     missing_tables: PLUGIN_TABLES.filter((t) => !byTable.has(t)),
-    missing_columns: PLUGIN_COLUMNS.filter(([t, c]) => !byTable.get(t)?.has(c)).map(([t, c]) => `${t}.${c}`)
+    missing_columns: mapping ? [] : PLUGIN_COLUMNS.filter(([t, c]) => !byTable.get(t)?.has(c)).map(([t, c]) => `${t}.${c}`)
   };
   plugin.ok = !plugin.missing_tables.length && !plugin.missing_columns.length;
 
-  const blocking = tables.filter((t) => !t.optional && !t.ok);
+  const blocking = mapping ? [] : tables.filter((t) => !t.optional && !t.ok);
   return {
     database: (await all('SELECT DATABASE() AS db'))[0]?.db || null,
     tables,
     plugin,
     totals: { tables: tables.length, ok: tables.filter((t) => t.ok).length, blocking: blocking.length, optional_issues: tables.filter((t) => t.optional && !t.ok).length },
-    ready: blocking.length === 0 && plugin.ok,
+    connector: mapping ? 'mapping' : 'native',
+    mapping,
+    ready: blocking.length === 0 && plugin.ok && (!mapping || mapping.ok),
     // raw structure of every table that matters, for MetaConsole AI
     _structure: [...byTable.entries()].map(([t, m]) => ({ table: t, columns: [...m.values()].map((c) => `${c.c} ${c.type}${c.nullable === 'YES' ? ' NULL' : ' NOT NULL'}${c.extra ? ` ${c.extra}` : ''}`) }))
   };

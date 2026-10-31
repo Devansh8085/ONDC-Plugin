@@ -21,9 +21,12 @@
 -- untouched; nothing reads them any more.
 -- ============================================================================
 
-USE `chaapakhana_db`;
+-- The products columns are added only on a site with the native layout (products.ondc_domain);
+-- a site connected through ondc.mapping.json keeps these in ondc_product_settings instead.
 
 SET @sql := IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'
+                  AND COLUMN_NAME = 'ondc_domain') = 1 AND (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'
                   AND COLUMN_NAME = 'ondc_enabled') = 0,
             'ALTER TABLE `products` ADD COLUMN `ondc_enabled` TINYINT(1) NOT NULL DEFAULT 1 AFTER `ondc_domain`', 'SELECT 1');
@@ -31,11 +34,15 @@ PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 SET @sql := IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'
+                  AND COLUMN_NAME = 'ondc_enabled') = 1 AND (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'
                   AND COLUMN_NAME = 'ondc_metadata') = 0,
             'ALTER TABLE `products` ADD COLUMN `ondc_metadata` JSON NULL AFTER `ondc_enabled`', 'SELECT 1');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
-SET @sql := IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+SET @sql := IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'
+                  AND COLUMN_NAME = 'ondc_enabled') = 1 AND (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'
                   AND INDEX_NAME = 'idx_prod_ondc_enabled') = 0,
             'ALTER TABLE `products` ADD INDEX `idx_prod_ondc_enabled` (`ondc_enabled`)', 'SELECT 1');

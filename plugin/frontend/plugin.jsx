@@ -17,6 +17,8 @@ import { useOndcSetup } from './setupState';
 const SETUP_ID = 'ondc-install';
 const SETUP_ROUTE = '/admin/ondc/install';
 
+const MAPPING_ID = 'ondc-mapping';
+
 const Pending = () => (
   <div className="o-card max-w-lg mx-auto mt-10 p-8 text-center">
     <span className="o-ico gold mx-auto !w-14 !h-14"><Lock size={24} /></span>
@@ -25,10 +27,10 @@ const Pending = () => (
   </div>
 );
 
-/** Shows a console page only once setup is finished; the wizard itself is always open. */
+/** Shows a console page only once setup is finished; the wizard and the data mapping (which setup may need) are always open. */
 const Gate = ({ id, children }) => {
   const setup = useOndcSetup();
-  if (id === SETUP_ID || setup.completed) return children;
+  if (id === SETUP_ID || id === MAPPING_ID || setup.completed) return children;
   if (setup.loading) return null;
   return setup.canSetup ? <Navigate to={SETUP_ROUTE} replace /> : <Pending />;
 };
@@ -54,23 +56,26 @@ const PAGES = [
   { id: 'ondc-settings', label: 'Settings', route: '/admin/ondc/settings', component: page('ondc-settings', () => import('./components/OndcSettingsPage'), 'OndcSettingsPage') }
 ];
 
-const OWN_IDS = new Set([...PAGES, SETUP].map((p) => p.id));
+// how the plugin reads this site's tables (ondc.mapping.json): admins only, like the wizard
+const MAPPING = { id: MAPPING_ID, label: 'Data mapping', route: '/admin/ondc/mapping', component: page('ondc-mapping', () => import('./components/OndcMappingPage'), 'OndcMappingPage') };
+
+const OWN_IDS = new Set([...PAGES, MAPPING, SETUP].map((p) => p.id));
 
 export default {
   key: 'ondc',
   name: 'ONDC network',
 
   // every page needs the 'ondc' permission (the backend half of the plugin adds it to Staff & roles)
-  pages: [...PAGES.map((p) => ({ ...p, permission: 'ondc' })), { ...SETUP, permission: 'admin' }],
+  pages: [...PAGES.map((p) => ({ ...p, permission: 'ondc' })), { ...MAPPING, permission: 'admin' }, { ...SETUP, permission: 'admin' }],
 
   // sidebar: until setup is finished only the wizard is listed
   useNavFilter: () => {
     const setup = useOndcSetup();
-    return (id) => setup.completed || id === SETUP_ID || !OWN_IDS.has(id);
+    return (id) => setup.completed || id === SETUP_ID || id === MAPPING_ID || !OWN_IDS.has(id);
   },
 
   // sidebar group, shown under "Sales channels"
-  nav: { key: 'ondc', label: 'ONDC network', icon: Network, children: [...PAGES, SETUP].map(({ id, label }) => ({ id, label })) },
+  nav: { key: 'ondc', label: 'ONDC network', icon: Network, children: [...PAGES, MAPPING, SETUP].map(({ id, label }) => ({ id, label })) },
 
   // older URLs that should keep working: [page id, path]
   aliases: [

@@ -21,6 +21,7 @@ const signing = require('./signing');
 const observability = require('./observability');
 const orderRepo = require('./orderRepo');
 const { pool, json, now, toPaise, query, one, all } = require('./db');
+const { getConnector } = require('./connector');
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Plumbing
@@ -458,12 +459,12 @@ const toggleProduct = async (req) => {
   const productId = parseInt(req.params.productId, 10);
   if (!Number.isFinite(productId)) throw new HttpError(404, 'product_not_found');
   if (typeof req.body?.ondc_enabled !== 'boolean') throw new HttpError(422, 'ondc_enabled must be a boolean');
-  const p = await one('SELECT id, ondc_domain FROM products WHERE id = ?', [productId]);
+  const p = await getConnector().productDomain(productId);
   if (!p) throw new HttpError(404, 'product_not_found');
   // A product in a domain this node does not serve is never on the network, so a
   // flag set here would read as "offered" while on_search withheld it.
   if (p.ondc_domain && !settings.ONDC_DOMAINS.includes(p.ondc_domain)) throw new HttpError(400, 'not_an_ondc_product');
-  await query('UPDATE products SET ondc_enabled = ? WHERE id = ?', [req.body.ondc_enabled ? 1 : 0, productId]);
+  await getConnector().setProductOndcEnabled(productId, req.body.ondc_enabled);
   return { updated: 1 };
 };
 
@@ -473,12 +474,8 @@ const bulkToggle = async (req) => {
   if (typeof body.ondc_enabled !== 'boolean') throw new HttpError(422, 'ondc_enabled must be a boolean');
   const ids = (Array.isArray(body.product_ids) ? body.product_ids : []).map((x) => parseInt(x, 10)).filter(Number.isFinite);
   if (!ids.length) return { updated: 0 };
-  const [result] = await query(
-    'UPDATE products SET ondc_enabled = ? WHERE id IN (?) AND (ondc_domain IS NULL OR ondc_domain IN (?))',
-    [body.ondc_enabled ? 1 : 0, ids, settings.ONDC_DOMAINS],
-  );
   // matched rows, not changed rows: a product already in the asked state still counts.
-  return { updated: Number(result.affectedRows || 0) };
+  return { updated: await getConnector().setProductsOndcEnabled(ids, body.ondc_enabled, settings.ONDC_DOMAINS) };
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1419,13 +1416,7 @@ const publicImage = (url) => {
  */
 const variantForItem = async (itemId) => {
   if (!itemId) return null;
-  return one(
-    `SELECT v.id AS variant_id, v.final_price, p.id AS product_id, p.title, p.base_price,
-            (SELECT i.image_url FROM product_images i WHERE i.product_id = p.id
-              ORDER BY i.is_primary DESC, i.sort_order, i.id LIMIT 1) AS image_url
-       FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.sku = ? LIMIT 1`,
-    [itemId],
-  );
+  return getConnector().variantSummaryBySku(itemId);
 };
 
 /**

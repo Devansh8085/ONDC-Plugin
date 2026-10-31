@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Data bridge (connectors):** every read and write of the website's tables now goes through one connector.
+  - **native:** the existing schema. Output is byte-identical to before.
+  - **mapping:** any schema, described in `ondc.mapping.json`, with no change to the site's code or tables.
+    See `CONNECTING-YOUR-DATA.md` and `ondc.mapping.example.json`.
+- **New plugin tables** (`ondc_product_settings`, `ondc_order_links`, migration 003): the mapping connector keeps
+  its ONDC switch and order links there.
+- **Migration 001** only adds `products.ondc_enabled` / `ondc_metadata` when the native `products` table exists.
+
 ## 1.0.0
 
 - **ONDC seller node:** Beckn 1.2.5 retail, IGM 2.0.0, RSF settlement, signed callbacks, registry lookup, network observability.

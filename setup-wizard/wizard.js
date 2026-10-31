@@ -35,7 +35,8 @@
     flag: '<path d="M5 21V4h11l-1.5 4L16 12H5"/>',
     check: '<path d="M5 12.5 10 17.5 19 7"/>',
     chev: '<path d="m9 6 6 6-6 6"/>',
-    shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/>'
+    shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'
   };
   const icon = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[n] || ''}</svg>`;
   let toastTimer;
@@ -55,14 +56,18 @@
     { key: 'install', label: 'Install', sub: 'Plugin into your project', icon: 'box' },
     { key: 'env', label: 'Credentials', sub: 'Keys & seller details', icon: 'key' },
     { key: 'db', label: 'Database', sub: 'Tables & columns', icon: 'db' },
-    { key: 'ai', label: 'MetaConsole AI', sub: 'Only if something is off', icon: 'spark' },
+    { key: 'map', label: 'Data mapping', sub: 'Connect your tables as they are', icon: 'link' },
+    { key: 'ai', label: 'MetaConsole AI', sub: 'Or change the database instead', icon: 'spark' },
     { key: 'finish', label: 'Finish', sub: 'Go to your admin', icon: 'flag' }
   ];
   const S = {
     step: 'welcome', busy: '', error: '',
     detect: null, install: null, env: null, envEdits: {}, schema: null,
     ai: null, provider: 'gemini', apiKey: '', model: '', notes: '', saveKey: true, plan: null, picked: new Set(), apply: null, manualSql: '',
-    finish: null
+    finish: null,
+    // data mapping
+    map: null, mapping: null, mapTab: 'products', mapJson: false, mapJsonText: '', mapJsonError: '', mapCheck: null, mapPreview: null,
+    mapDraft: null, mapDry: null, mapNotes: '', mapDirty: false, mapRaw: {}
   };
   const set = (patch) => { Object.assign(S, patch); render(); };
   const go = (step) => { S.error = ''; S.step = step; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); onEnter(step); };
@@ -75,15 +80,15 @@
   /* ---------- steps ---------- */
   const renderRail = () => {
     // strictly in order: steps before the current one are done, the current one is highlighted,
-    // later ones are still to come (MetaConsole AI shows as skipped when the database already matched)
+    // later ones are still to come (mapping / MetaConsole AI show as skipped when they were not needed)
     const at = STEPS.findIndex((s) => s.key === S.step);
     const allDone = Boolean(S.closing);
     $('#steps').innerHTML = STEPS.map((s, i) => {
-      const skipped = s.key === 'ai' && i < at && S.schema?.ready && !S.plan;
+      const skipped = i < at && S.schema?.ready && ((s.key === 'ai' && !S.plan) || (s.key === 'map' && S.schema.connector !== 'mapping'));
       const done = allDone || (i < at && !skipped);
       const cls = !allDone && i === at ? 'on' : done ? 'done' : skipped ? 'skip' : '';
       const mark = done ? icon('check') : skipped ? '–' : i + 1;
-      return `<li class="${cls}"><span class="n">${mark}</span><span><b>${esc(s.label)}</b><small>${esc(skipped ? 'Not needed — your database matched' : s.sub)}</small></span></li>`;
+      return `<li class="${cls}"><span class="n">${mark}</span><span><b>${esc(s.label)}</b><small>${esc(skipped ? 'Not needed' : s.sub)}</small></span></li>`;
     }).join('');
     if (S.detect?.package?.version) $('#brand-version').textContent = `Setup wizard · v${S.detect.package.version}`;
   };
@@ -238,13 +243,18 @@
           <td>${t.ok ? badge('ok', 'Matches') : badge(t.optional ? 'warn' : 'bad', t.exists ? `${t.missing.length + t.problems.length} issue(s)` : 'Missing')}</td></tr>`).join('')}</tbody>
       </table></div></section>
       ${s.plugin.ok ? '' : `<div class="alert warn" style="align-items:center"><span style="flex:1">The plugin’s own tables are missing: ${esc([...s.plugin.missing_tables, ...s.plugin.missing_columns].join(', '))}.</span><button class="btn btn-dark btn-sm" data-act="migrate">${spinner('migrate', 'Creating…') || 'Create plugin tables'}</button></div>`}
-      ${s.totals.blocking ? `<div class="cta"><span class="ico">${icon('spark')}</span><div style="flex:1;min-width:240px"><p class="eyebrow" style="color:var(--gold)">Your structure is different</p><h3>Fix it with MetaConsole AI</h3><p>Reads table names only — never your data — and drafts SQL that only adds what the plugin needs. You approve every statement.</p></div><button class="btn btn-p btn-lg" data-act="go" data-to="ai">Open MetaConsole AI</button></div>`
-        : s.ready ? '<div class="alert ok"><b>Your database matches.</b>&nbsp;Nothing to fix.</div>' : ''}`}
+      ${s.connector === 'mapping' ? (s.mapping.ok
+        ? `<div class="alert ok"><b>Connected through your data mapping.</b>&nbsp;The plugin reads and writes your own tables as they are${s.mapping.warnings.length ? ` (${s.mapping.warnings.length} note(s))` : ''}.</div>`
+        : `<div class="alert bad"><b>Your data mapping has ${s.mapping.errors.length} error(s).</b>&nbsp;Open Data mapping to fix them.</div>`) : ''}
+      ${s.totals.blocking && s.connector !== 'mapping' ? `<div class="cta"><span class="ico">${icon('link')}</span><div style="flex:1;min-width:240px"><p class="eyebrow" style="color:var(--gold)">Your structure is different — that is fine</p><h3>Map your data (recommended)</h3><p>Tell the plugin where your products, stock and orders live. Your tables and code stay exactly as they are. MetaConsole AI can draft the mapping for you.</p></div><button class="btn btn-p btn-lg" data-act="go" data-to="map">Map my data</button></div>
+        <div class="alert warn" style="align-items:center"><span style="flex:1">Prefer to change the database so it matches the plugin's own layout? MetaConsole AI drafts additive SQL for you to approve.</span><button class="btn btn-g btn-sm" data-act="go" data-to="ai">Change my database</button></div>`
+        : s.ready && s.connector !== 'mapping' ? '<div class="alert ok"><b>Your database matches.</b>&nbsp;Nothing to fix.</div>' : ''}`}
       ${s ? errorBox() : ''}
       <div class="actions">
         <button class="btn btn-g" data-act="go" data-to="env">Back</button>
         <div class="right">
           <button class="btn btn-g" data-act="check-db">${spinner('db', 'Checking…') || 'Check again'}</button>
+          ${s?.connector === 'mapping' ? `<button class="btn btn-g" data-act="go" data-to="map">Edit mapping</button>` : ''}
           <button class="btn btn-p" data-act="go" data-to="finish" ${s?.ready ? '' : 'disabled'}>Next: finish ${icon('chev')}</button>
         </div>
       </div>`;
@@ -255,7 +265,7 @@
     const p = S.plan;
     const allowed = p ? p.statements.filter((x) => x.allowed) : [];
     const chosen = allowed.filter((x) => S.picked.has(x.id));
-    return `${head('Step 5', 'MetaConsole AI', 'Drafts the SQL that makes your database fit the plugin. It may only add columns, indexes, tables and views — anything else is refused. Take a database backup before applying.')}
+    return `${head('Step 6', 'MetaConsole AI', 'Drafts the SQL that makes your database fit the plugin. It may only add columns, indexes, tables and views — anything else is refused. Take a database backup before applying.')}
       <section class="card"><div class="card-b" style="display:grid;gap:16px">
         <div class="choices">
           ${['gemini', 'claude'].map((k) => `<button class="choice ${S.provider === k ? 'on' : ''}" data-act="provider" data-p="${k}"><b>${k === 'gemini' ? 'Gemini' : 'Claude'}</b><small>by ${k === 'gemini' ? 'Google' : 'Anthropic'}${a?.defaults ? ` · ${esc(a.defaults[k])}` : ''}</small></button>`).join('')}
@@ -292,6 +302,237 @@
         <div class="right"><button class="btn btn-p" data-act="go" data-to="finish" ${S.schema?.ready ? '' : 'disabled'}>Next: finish ${icon('chev')}</button></div></div>`;
   };
 
+  /* ---------- data mapping (Mapping Studio) ---------- */
+
+  // the sections of ondc.mapping.json, as tabs: which object holds the fields, and whether they are written
+  const MAP_TABS = [
+    { key: 'products', label: 'Products', bag: 'fields', spec: 'products' },
+    { key: 'variants', label: 'Variants & stock', bag: 'fields', spec: 'variants' },
+    { key: 'images', label: 'Images' },
+    { key: 'categories', label: 'Categories', bag: 'fields', spec: 'categories' },
+    { key: 'orders', label: 'Orders', bag: 'columns', spec: 'orders', writes: true },
+    { key: 'orderLines', label: 'Order lines', bag: 'columns', spec: 'orderLines', writes: true },
+    { key: 'statusHistory', label: 'Status history', bag: 'columns', spec: 'statusHistory', writes: true }
+  ];
+  const blankMapping = () => ({ version: 1, products: { table: '', key: '', fields: {} }, variants: { fields: {} }, orders: { table: '', key: '', columns: {}, statusMap: {} }, defaults: { ondcEnabled: true } });
+  const getIn = (o, path) => path.split('.').reduce((v, k) => (v == null ? undefined : v[k]), o);
+  const setIn = (o, path, value) => {
+    const keys = path.split('.');
+    let cur = o;
+    keys.slice(0, -1).forEach((k) => { if (!cur[k] || typeof cur[k] !== 'object') cur[k] = {}; cur = cur[k]; });
+    const last = keys[keys.length - 1];
+    if (value === undefined || value === '') delete cur[last]; else cur[last] = value;
+  };
+  const tableNames = () => (S.map?.tables || []).map((t) => t.table);
+  const colsOf = (table) => ((S.map?.tables || []).find((t) => t.table === table)?.columns || []).map((c) => c.name);
+  const sectionTable = (key) => (key === 'variants' && !S.mapping.variants?.table ? S.mapping.products?.table : getIn(S.mapping, `${key}.table`));
+  const opt = (value, label, current) => `<option value="${esc(value)}" ${String(current ?? '') === String(value) ? 'selected' : ''}>${esc(label)}</option>`;
+  const selectOf = (attr, list, current, empty = '— choose —') => `<select class="inp" ${attr}>${opt('', empty, current)}${list.map((x) => opt(x, x, current)).join('')}</select>`;
+  const conf = (path) => {
+    const c = (S.mapDraft?.confidence || []).find((x) => x.path === path);
+    return c ? `<span class="conf c-${c.level}" title="${esc(c.reason)}">${c.level === 'high' ? 'AI · sure' : c.level === 'medium' ? 'AI · likely' : 'AI · guess'}</span>` : '';
+  };
+  const confReason = (path) => {
+    const c = (S.mapDraft?.confidence || []).find((x) => x.path === path);
+    return c && c.level !== 'high' ? `<p class="hint">${esc(c.reason)}</p>` : '';
+  };
+  const issuesAt = (prefix) => (S.mapCheck?.errors || []).filter((e) => e.path === prefix || e.path.startsWith(`${prefix}.`));
+
+  // one canonical field ← a column, a fixed value or an expression (written fields: columns only)
+  const fieldRow = (tab, name, level) => {
+    const path = `${tab.key}.${tab.bag}.${name}`;
+    const expr = getIn(S.mapping, path);
+    const mode = expr === undefined ? '' : typeof expr === 'string' ? 'col' : expr && 'col' in expr ? 'col' : expr && 'const' in expr ? 'const' : 'expr';
+    const column = mode === 'col' ? (typeof expr === 'string' ? expr : expr.col) : '';
+    const cols = colsOf(sectionTable(tab.key));
+    const current = mode === 'col' ? `col:${column}` : mode;
+    const choices = [opt('', '— not mapped —', current), ...cols.map((c) => opt(`col:${c}`, c, current)),
+      ...(tab.writes ? [] : [opt('const', 'Fixed value…', current), opt('expr', 'Expression…', current)])].join('');
+    const err = issuesAt(path)[0];
+    const raw = S.mapRaw?.[path];
+    return `<div class="mrow ${err ? 'bad' : ''}">
+      <div class="mf"><span class="mono">${esc(name)}</span>${level === 'required' ? badge('bad', 'required') : level === 'recommended' ? badge('neu', 'recommended') : ''}${conf(path)}</div>
+      <div class="mv"><select class="inp" data-mf="${esc(path)}">${choices}</select>
+        ${mode === 'const' ? `<input class="inp" data-mfv="${esc(path)}" data-kind="const" value="${esc(raw ?? expr.const ?? '')}" placeholder="e.g. 5 or Cotton">` : ''}
+        ${mode === 'expr' ? `<input class="inp mono" data-mfv="${esc(path)}" data-kind="expr" value="${esc(raw ?? JSON.stringify(expr))}" placeholder='{"divide": ["price_paise", 100]}'>` : ''}
+        ${err ? `<p class="msg bad">${esc(err.message)}</p>` : confReason(path)}</div></div>`;
+  };
+
+  const fieldsOf = (tab) => {
+    const spec = S.map.spec.canonical[tab.spec];
+    const known = [...spec.required, ...spec.recommended, ...spec.optional];
+    const extra = Object.keys(getIn(S.mapping, `${tab.key}.${tab.bag}`) || {}).filter((n) => !known.includes(n));
+    return [
+      ...spec.required.map((n) => fieldRow(tab, n, 'required')),
+      ...spec.recommended.map((n) => fieldRow(tab, n, 'recommended')),
+      `<details class="more" ${spec.optional.some((n) => getIn(S.mapping, `${tab.key}.${tab.bag}.${n}`) !== undefined) || extra.length ? 'open' : ''}><summary>More fields (${spec.optional.length + extra.length})</summary>
+        ${[...spec.optional, ...extra].map((n) => fieldRow(tab, n, 'optional')).join('')}</details>`
+    ].join('');
+  };
+
+  const tableRow = (label, path, list, hint) => `<div class="mrow"><div class="mf"><b>${esc(label)}</b>${conf(path)}</div><div class="mv">${selectOf(`data-mt="${esc(path)}"`, list, getIn(S.mapping, path))}${issuesAt(path).map((e) => `<p class="msg bad">${esc(e.message)}</p>`).join('') || (hint ? `<p class="hint">${esc(hint)}</p>` : '')}</div></div>`;
+  const fixedBox = (key) => {
+    const fixed = getIn(S.mapping, `${key}.fixed`) || {};
+    const text = S.mapRaw?.[`${key}.fixed`] ?? Object.entries(fixed).map(([k, v]) => `${k}=${v}`).join('\n');
+    return `<div class="mrow"><div class="mf"><b>Fixed values</b></div><div class="mv"><textarea class="inp mono" rows="3" data-mfixed="${key}" placeholder="source=ondc">${esc(text)}</textarea><p class="hint">One column=value per line, written on every new row (e.g. columns your site requires).</p>${issuesAt(`${key}.fixed`).map((e) => `<p class="msg bad">${esc(e.message)}</p>`).join('')}</div></div>`;
+  };
+
+  const mapTabBody = (tab) => {
+    const m = S.mapping;
+    const tables = tableNames();
+    if (tab.key === 'products') {
+      const f = (m.products.filter || [])[0] || {};
+      return `${tableRow('Table', 'products.table', tables, 'Where your products are.')}
+        ${m.products.table ? `${tableRow('Key column', 'products.key', colsOf(m.products.table))}
+        <div class="mrow"><div class="mf"><b>Only rows where</b></div><div class="mv two">${selectOf('data-mfilter="column"', colsOf(m.products.table), f.column, '— all rows —')}<input class="inp" data-mfilter-v="1" value="${esc(f.equals ?? '')}" placeholder="equals, e.g. active"></div></div>
+        ${fieldsOf(tab)}` : ''}`;
+    }
+    if (tab.key === 'variants') {
+      const own = !m.variants?.table;
+      const st = m.variants?.stock || {};
+      const stockMode = 'fixed' in st ? 'fixed' : st.table ? 'table' : st.column !== undefined ? 'column' : '';
+      const vt = sectionTable('variants');
+      return `<label class="check"><input type="checkbox" data-act="variants-own" ${own ? 'checked' : ''}> Each product is sold as one item (no separate variants/SKU table)</label>
+        ${own ? '' : `${tableRow('Variants table', 'variants.table', tables)}${m.variants.table ? tableRow('Key column', 'variants.key', colsOf(m.variants.table)) + tableRow('Product column', 'variants.productKey', colsOf(m.variants.table), 'The column that points at the product.') : ''}`}
+        ${vt ? fieldsOf(tab) : ''}
+        <h4 class="msub">Stock</h4>
+        <div class="mrow"><div class="mf"><b>Where stock is kept</b>${conf('variants.stock')}</div><div class="mv"><select class="inp" data-mstock="mode">
+          ${opt('', '— not mapped (published as out of stock) —', stockMode)}${opt('column', 'A column on the variants table', stockMode)}${opt('table', 'A separate stock table', stockMode)}${opt('fixed', 'Fixed number (never decremented)', stockMode)}</select>
+          ${issuesAt('variants.stock').map((e) => `<p class="msg bad">${esc(e.message)}</p>`).join('')}</div></div>
+        ${stockMode === 'column' ? `<div class="mrow"><div class="mf"><b>Stock column</b></div><div class="mv">${selectOf('data-mstock="column"', colsOf(vt), st.column)}</div></div>` : ''}
+        ${stockMode === 'fixed' ? `<div class="mrow"><div class="mf"><b>Quantity</b></div><div class="mv"><input class="inp" type="number" min="0" data-mstock="fixed" value="${esc(st.fixed)}"></div></div>` : ''}
+        ${stockMode === 'table' ? `${tableRow('Stock table', 'variants.stock.table', tables)}${st.table ? `${tableRow('Its key column', 'variants.stock.key', colsOf(st.table))}${tableRow('Variant column', 'variants.stock.variantKey', colsOf(st.table), 'Points at the variant.')}${tableRow('Quantity column', 'variants.stock.column', colsOf(st.table))}` : ''}` : ''}`;
+    }
+    if (tab.key === 'images') {
+      const im = m.images || {};
+      return `<p class="hint" style="margin-bottom:10px">Buyer apps reject items without an image. Use an images table, or map <b>image_url</b> on the Products tab (also used when a product has no rows in the images table).</p>
+        ${tableRow('Images table', 'images.table', tables)}
+        ${im.table ? `${tableRow('Product column', 'images.productKey', colsOf(im.table))}${tableRow('Image URL column', 'images.url', colsOf(im.table))}${tableRow('Primary flag column', 'images.primary', colsOf(im.table), 'optional')}${tableRow('Sort column', 'images.orderBy', colsOf(im.table), 'optional')}` : ''}`;
+    }
+    const t = getIn(m, `${tab.key}.table`);
+    const keyLabel = tab.key === 'orders' || tab.key === 'categories' ? ['Key column', `${tab.key}.key`] : ['Order column', `${tab.key}.orderKey`];
+    return `${tableRow('Table', `${tab.key}.table`, tables, tab.key === 'orders' ? 'Where confirmed ONDC orders are saved, next to your own orders.' : 'optional')}
+      ${t ? `${tableRow(keyLabel[0], keyLabel[1], colsOf(t), tab.key === 'orders' ? 'An AUTO_INCREMENT number.' : '')}
+        ${['orders', 'orderLines'].includes(tab.key) ? `<label class="check"><input type="checkbox" data-mpaise="${tab.key}" ${getIn(m, `${tab.key}.amountsIn`) === 'paise' ? 'checked' : ''}> Amounts are stored in paise (whole numbers)</label>` : ''}
+        ${fieldsOf(tab)}
+        ${tab.key === 'orders' ? `<h4 class="msub">Statuses${conf('orders.statusMap')}</h4><p class="hint">Your site's value for each plugin status.</p>
+          <div class="smap">${S.map.spec.statuses.map((st) => `<label><span class="mono">${esc(st)}</span><input class="inp" data-msm="${esc(st)}" value="${esc(getIn(m, 'orders.statusMap')?.[st] ?? '')}" placeholder="same"></label>`).join('')}</div>
+          <h4 class="msub">Payment status</h4><div class="smap">${['paid', 'unpaid'].map((st) => `<label><span class="mono">${st}</span><input class="inp" data-mpm="${st}" value="${esc(getIn(m, 'orders.paymentStatusMap')?.[st] ?? '')}" placeholder="same"></label>`).join('')}</div>
+          <div class="mrow"><div class="mf"><b>Order number prefix</b></div><div class="mv"><input class="inp" data-mprefix="1" value="${esc(m.orders.orderNumberPrefix ?? '')}" placeholder="ONDC-"></div></div>` : ''}
+        ${tab.writes ? fixedBox(tab.key) : ''}` : ''}`;
+  };
+
+  const previewCards = () => {
+    const p = S.mapPreview;
+    if (!p) return '<p class="hint">The preview appears once the mapping has no errors.</p>';
+    if (!p.items.length && !p.products.length) return '<p class="hint">No products came through the mapping. Check the products table and filter.</p>';
+    const img = (it) => (it.descriptor?.images || [])[0] || it.descriptor?.symbol || '';
+    return `<div class="pcards">${p.items.slice(0, 6).map((it) => `<div class="pcard">
+        <div class="pimg">${img(it) ? `<img src="${esc(img(it))}" alt="" loading="lazy" onerror="this.remove()">` : ''}</div>
+        <div class="pbody"><b>${esc(it.descriptor?.name || it.id)}</b><span class="mono">${esc(it.id)}</span>
+          <span class="pprice">₹${esc(it.price?.value)}${it.price?.maximum_value && it.price.maximum_value !== it.price.value ? ` <s>₹${esc(it.price.maximum_value)}</s>` : ''}</span>
+          <span class="pstock">${Number(it.quantity?.available?.count) > 0 ? `${esc(it.quantity.available.count)} in stock` : 'Out of stock'} · ${esc(it.category_id || '')}</span></div></div>`).join('')}</div>
+      ${p.products.filter((x) => x.issues.length).map((x) => `<div class="alert warn" style="display:block"><b>${esc(x.product.title || x.product.id)}</b> is held back: ${esc(x.issues.join(', '))}</div>`).join('')}
+      <details class="more"><summary>Raw ONDC JSON</summary><pre class="code">${esc(JSON.stringify(p.items.slice(0, 3), null, 2))}</pre></details>`;
+  };
+
+  const viewMap = () => {
+    if (!S.map || !S.mapping) return `${head('Step 5', 'Data mapping', '')}<div class="card"><div class="card-b">${errorBox() || '<ul class="list"><li><span class="mark run"></span><span class="t">Reading your tables…</span></li></ul>'}</div></div>`;
+    const a = S.ai;
+    const c = S.mapCheck;
+    const tab = MAP_TABS.find((t) => t.key === S.mapTab) || MAP_TABS[0];
+    const d = S.mapDraft;
+    return `${head('Step 5', 'Data mapping', 'Tell the plugin where your products, stock and orders live. Your tables and code are not changed. The plugin converts your rows to ONDC, and ONDC orders back into your rows.')}
+      <section class="cta"><span class="ico">${icon('spark')}</span><div style="flex:1;min-width:240px"><p class="eyebrow" style="color:var(--gold)">MetaConsole AI</p><h3>Let AI draft the mapping</h3>
+        <p>Reads table and column names only, never your data. It checks its draft against your database and fixes its own mistakes once. You review everything before saving.</p>
+        <div class="draft-row">
+          ${['gemini', 'claude'].map((k) => `<button class="mini ${S.provider === k ? 'on' : ''}" data-act="provider" data-p="${k}">${k === 'gemini' ? 'Gemini' : 'Claude'}</button>`).join('')}
+          ${a?.configured ? '' : `<input class="inp mono" type="password" data-ai="apiKey" value="${esc(S.apiKey)}" placeholder="API key" autocomplete="off">`}
+          <input class="inp" data-ai="mapNotes" value="${esc(S.mapNotes)}" placeholder="Notes, e.g. prices are in paise; orders go in tbl_orders">
+        </div></div>
+        <button class="btn btn-p btn-lg" data-act="map-draft" ${S.busy ? 'disabled' : ''}>${spinner('draft', 'Reading your structure…') || `${icon('spark')} ${d ? 'Draft again' : 'Draft my mapping'}`}</button></section>
+      ${d ? `<div class="alert ${d.validation.ok ? 'ok' : 'warn'}" style="display:block"><b>${d.validation.ok ? 'Draft ready' : `Draft has ${d.validation.errors.length} error(s) to fix by hand`}${d.repaired ? ' (corrected once by the AI)' : ''}.</b> ${esc(d.summary)}
+        ${d.manual_steps.length ? `<ul style="margin:6px 0 0 18px">${d.manual_steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>` : ''}
+      ${S.map.invalid_file ? `<div class="alert bad">The saved ondc.mapping.json could not be read: ${esc(S.map.invalid_file)}</div>` : ''}
+      ${errorBox()}
+      <div class="mapgrid">
+        <section class="card"><div class="card-h"><div><h2>Your tables → ONDC</h2><p>${S.map.tables.length} tables found${S.map.saved ? ' · a mapping is saved' : ''}</p></div>
+          <button class="btn btn-g btn-sm" data-act="map-json">${S.mapJson ? 'Back to the form' : 'Edit as JSON'}</button></div>
+          <div class="card-b">${S.mapJson
+            ? `<textarea class="inp mono json" data-mjson="1" spellcheck="false">${esc(S.mapJsonText)}</textarea>${S.mapJsonError ? `<p class="msg bad">${esc(S.mapJsonError)}</p>` : ''}`
+            : `<div class="tabs">${MAP_TABS.map((t) => {
+                const n = issuesAt(t.key).length;
+                return `<button class="tab ${t.key === tab.key ? 'on' : ''}" data-act="map-tab" data-tab="${t.key}">${esc(t.label)}${n ? ` <span class="tab-n">${n}</span>` : ''}</button>`;
+              }).join('')}</div><div class="tabbody">${mapTabBody(tab)}</div>`}</div></section>
+        <aside class="mapside">
+          <section class="card"><div class="card-h"><div><h2>Check</h2><p>Against your live database</p></div>${S.busy === 'mapcheck' ? '<span class="spin"></span>' : ''}</div><div class="card-b">
+            ${!c ? '<p class="hint">Checking…</p>' : c.ok ? `<div class="alert ok" style="margin:0"><b>No errors.</b></div>` : `<div class="alert bad" style="margin:0;display:block"><b>${c.errors.length} error(s)</b><ul class="elist">${c.errors.slice(0, 8).map((e) => `<li><span class="mono">${esc(e.path)}</span> ${esc(e.message)}</li>`).join('')}</ul></div>`}
+            ${c && c.warnings.length ? `<details class="more"><summary>${c.warnings.length} note(s)</summary><ul class="elist">${c.warnings.map((w) => `<li><span class="mono">${esc(w.path)}</span> ${esc(w.message)}</li>`).join('')}</ul></details>` : ''}
+          </div></section>
+          <section class="card"><div class="card-h"><div><h2>Live preview</h2><p>Your real products as ONDC items</p></div>${S.busy === 'mappreview' ? '<span class="spin"></span>' : ''}</div><div class="card-b">${previewCards()}</div></section>
+          <section class="card"><div class="card-h"><div><h2>Order dry run</h2><p>Writes a test order through your mapping, then rolls it back</p></div></div><div class="card-b">
+            <button class="btn btn-g btn-sm" data-act="map-dry" ${c?.ok && !S.busy ? '' : 'disabled'}>${spinner('dry', 'Running…') || 'Run a dry run'}</button>
+            ${S.mapDry ? `<div class="alert ${S.mapDry.ok ? 'ok' : 'bad'}" style="display:block;margin-top:10px"><b>${S.mapDry.ok ? `Order for ${esc(S.mapDry.item)} written and rolled back.` : 'The test order failed.'}</b> ${esc(S.mapDry.error || '')}
+              ${S.mapDry.skipped?.length ? `<br>Not mapped, so skipped: ${esc(S.mapDry.skipped.join(', '))}.` : ''}</div>
+              ${S.mapDry.statements.length ? `<details class="more"><summary>${S.mapDry.statements.length} SQL statement(s) it ran</summary><pre class="code">${esc(S.mapDry.statements.map((x) => `${x.sql}\n  -- ${JSON.stringify(x.params).slice(0, 300)}`).join('\n\n'))}</pre></details>` : ''}` : ''}
+          </div></section>
+        </aside>
+      </div>
+      <div class="actions"><button class="btn btn-g" data-act="go" data-to="db">Back</button>
+        <div class="right">
+          ${S.map.saved ? `<button class="btn btn-g" data-act="map-remove">Remove mapping</button>` : ''}
+          <button class="btn btn-g" data-act="map-save" ${c?.ok && !S.busy ? '' : 'disabled'}>${spinner('mapsave', 'Saving…') || (S.mapDirty || !S.map.saved ? 'Save mapping' : 'Saved ✓')}</button>
+          <button class="btn btn-p" data-act="go" data-to="finish" ${S.schema?.ready && !S.mapDirty ? '' : 'disabled'}>Next: finish ${icon('chev')}</button>
+        </div></div>`;
+  };
+
+  // strip blanks and empty optional sections before sending
+  const cleanMapping = () => {
+    const m = JSON.parse(JSON.stringify(S.mapping));
+    ['images', 'categories', 'orderLines', 'statusHistory', 'shipments'].forEach((k) => { if (m[k] && !m[k].table) delete m[k]; });
+    if (m.variants && !m.variants.table) { delete m.variants.key; delete m.variants.productKey; }
+    if (m.products && Array.isArray(m.products.filter)) m.products.filter = m.products.filter.filter((f) => f.column);
+    return m;
+  };
+
+  let mapTimer = null;
+  let mapSeq = 0;
+  // validate (and preview when clean) shortly after the last change; stale answers are dropped
+  const scheduleMapCheck = (delay = 600) => {
+    clearTimeout(mapTimer);
+    S.mapDirty = true;
+    mapTimer = setTimeout(async () => {
+      const seq = ++mapSeq;
+      const mapping = cleanMapping();
+      try {
+        S.busy = S.busy || 'mapcheck'; render();
+        const check = await api('POST', '/api/mapping/validate', { mapping });
+        if (seq !== mapSeq) return;
+        S.mapCheck = check;
+        if (check.ok) {
+          S.busy = 'mappreview'; render();
+          const pv = await api('POST', '/api/mapping/preview', { mapping });
+          if (seq !== mapSeq) return;
+          S.mapPreview = pv;
+        } else S.mapPreview = null;
+      } catch (err) {
+        S.error = err.message;
+      } finally {
+        if (['mapcheck', 'mappreview'].includes(S.busy)) S.busy = '';
+        if (S.step === 'map') render();
+      }
+    }, delay);
+  };
+
+  const loadMap = () => run('maploading', async () => {
+    S.map = await api('GET', '/api/mapping');
+    S.mapping = S.mapping || S.map.mapping || blankMapping();
+    S.mapDirty = false;
+    if (!S.ai) { try { S.ai = await api('GET', '/api/ai/status'); if (S.ai?.config?.provider) S.provider = S.ai.config.provider; } catch { /* AI is optional */ } }
+    scheduleMapCheck(0);
+    S.mapDirty = !S.map.saved;
+  });
+
   const viewFinish = () => {
     const f = S.finish;
     if (f && S.closing) {
@@ -312,26 +553,35 @@
         ${f.env_ready ? '' : '<p class="small-note">Some credentials are still missing — the ONDC dashboard lists them.</p>'}
       </div></section>`;
     }
-    return `${head('Step 6', 'Ready to finish', 'Marks setup as complete in your database, which unlocks the ONDC console in your admin panel.')}
+    return `${head('Step 7', 'Ready to finish', 'Marks setup as complete in your database, which unlocks the ONDC console in your admin panel.')}
       <section class="card"><div class="card-b"><ul class="list">
         <li><span class="mark ok">✓</span><span><span class="t">Plugin installed</span><br><span class="d">${esc(S.detect?.paths?.pluginBackend || '')} · ${esc(S.detect?.paths?.pluginFrontend || '')}</span></span></li>
         <li><span class="mark ${S.env?.ready ? 'ok' : 'warn'}">${S.env?.ready ? '✓' : '!'}</span><span><span class="t">Credentials</span><br><span class="d">${S.env?.ready ? 'All required settings are valid' : 'Some are missing — you can add them later; the dashboard will remind you'}</span></span></li>
-        <li><span class="mark ${S.schema?.ready ? 'ok' : 'bad'}">${S.schema?.ready ? '✓' : '!'}</span><span><span class="t">Database</span><br><span class="d">${S.schema?.ready ? 'Matches what the plugin needs' : 'Still has blocking issues — go back to the database step'}</span></span></li>
+        <li><span class="mark ${S.schema?.ready ? 'ok' : 'bad'}">${S.schema?.ready ? '✓' : '!'}</span><span><span class="t">Database</span><br><span class="d">${S.schema?.ready ? (S.schema.connector === 'mapping' ? 'Connected through your data mapping' : 'Matches what the plugin needs') : 'Still has blocking issues — go back to the database step'}</span></span></li>
       </ul></div></section>
       ${errorBox()}
       <div class="actions"><button class="btn btn-g" data-act="go" data-to="db">Back</button>
         <div class="right"><button class="btn btn-p btn-lg" data-act="finish" ${S.schema?.ready && !S.busy ? '' : 'disabled'}>${spinner('finish', 'Finishing…') || 'Finish setup'}</button></div></div>`;
   };
 
-  const VIEWS = { welcome: viewWelcome, install: viewInstall, env: viewEnv, db: viewDb, ai: viewAi, finish: viewFinish };
+  const VIEWS = { welcome: viewWelcome, install: viewInstall, env: viewEnv, db: viewDb, map: viewMap, ai: viewAi, finish: viewFinish };
   const render = () => {
     renderRail();
     const view = $('#view');
-    const focus = document.activeElement && document.activeElement.dataset ? (document.activeElement.dataset.env || document.activeElement.dataset.ai) : null;
+    // re-renders happen while typing (live checks): put focus, caret and scroll back where they were
+    const active = document.activeElement;
+    const FOCUS_ATTRS = ['env', 'ai', 'mfv', 'mjson', 'msm', 'mpm', 'mprefix', 'mfilterV', 'mstock', 'mfixed'];
+    const attr = active && active.dataset ? FOCUS_ATTRS.find((k) => active.dataset[k] !== undefined) : null;
+    const selector = attr ? `[data-${attr.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${CSS.escape(active.dataset[attr])}"]` : null;
+    const caret = attr && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd, active.scrollTop] : null;
+    view.classList.toggle('wide', S.step === 'map');
     view.innerHTML = VIEWS[S.step]();
-    if (focus) {
-      const el = view.querySelector(`[data-env="${focus}"],[data-ai="${focus}"]`);
-      if (el) { el.focus(); if (el.setSelectionRange && typeof el.value === 'string') el.setSelectionRange(el.value.length, el.value.length); }
+    if (selector) {
+      const el = view.querySelector(selector);
+      if (el) {
+        el.focus();
+        if (caret && el.setSelectionRange) { try { el.setSelectionRange(caret[0], caret[1]); el.scrollTop = caret[2]; } catch { /* number inputs */ } }
+      }
     }
   };
 
@@ -346,6 +596,7 @@
     if (step === 'env' && !S.env) loadEnv();
     if (step === 'db') loadSchema();
     if (step === 'ai' && !S.ai) loadAi();
+    if (step === 'map') loadMap();
     if (step === 'finish' && (!S.env || !S.schema)) run('pre', async () => { S.env = S.env || await api('GET', '/api/env'); S.schema = await api('GET', '/api/schema'); });
   };
 
@@ -412,9 +663,105 @@
     const t = e.target;
     if (t.dataset.env) S.envEdits[t.dataset.env] = t.value;
     if (t.dataset.ai) S[t.dataset.ai] = t.type === 'checkbox' ? t.checked : t.value;
+    if (S.step === 'map' && S.mapping && onMapInput(t)) scheduleMapCheck();
   });
+  // mapping text inputs; returns true when the mapping changed
+  const onMapInput = (t) => {
+    const d = t.dataset;
+    const m = S.mapping;
+    if (d.mfv) {
+      S.mapRaw[d.mfv] = t.value;
+      if (d.kind === 'const') {
+        const v = t.value.trim();
+        setIn(m, d.mfv, { const: v !== '' && !Number.isNaN(Number(v)) ? Number(v) : t.value });
+        return true;
+      }
+      try {
+        setIn(m, d.mfv, JSON.parse(t.value));
+        t.classList.remove('bad');
+        return true;
+      } catch {
+        t.classList.add('bad');
+        return false;
+      }
+    }
+    if (d.mjson) {
+      S.mapJsonText = t.value;
+      try {
+        S.mapping = JSON.parse(t.value);
+        S.mapJsonError = '';
+        S.mapRaw = {};
+        return true;
+      } catch (err) {
+        S.mapJsonError = err.message;
+        return false;
+      }
+    }
+    if (d.msm) { setIn(m, `orders.statusMap.${d.msm}`, t.value.trim()); return true; }
+    if (d.mpm) { setIn(m, `orders.paymentStatusMap.${d.mpm}`, t.value.trim()); return true; }
+    if (d.mprefix) { setIn(m, 'orders.orderNumberPrefix', t.value.trim()); return true; }
+    if (d.mfilterV !== undefined) {
+      const f = (m.products.filter || [])[0];
+      if (!f || !f.column) return false;
+      f.equals = t.value;
+      return true;
+    }
+    if (d.mstock === 'fixed') { m.variants.stock = { fixed: Number(t.value) || 0 }; return true; }
+    if (d.mfixed) {
+      S.mapRaw[`${d.mfixed}.fixed`] = t.value;
+      const fixed = {};
+      t.value.split(/\r?\n/).forEach((line) => {
+        const i = line.indexOf('=');
+        if (i > 0) fixed[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+      });
+      setIn(m, `${d.mfixed}.fixed`, Object.keys(fixed).length ? fixed : undefined);
+      return true;
+    }
+    return false;
+  };
+
+  // mapping selects and checkboxes: change the mapping, re-render (new rows may appear), re-check
+  const onMapChange = (t) => {
+    const d = t.dataset;
+    const m = S.mapping;
+    if (d.mf) {
+      const v = t.value;
+      delete S.mapRaw[d.mf];
+      if (!v) setIn(m, d.mf, undefined);
+      else if (v.startsWith('col:')) setIn(m, d.mf, v.slice(4));
+      else if (v === 'const') setIn(m, d.mf, { const: '' });
+      else if (v === 'expr') setIn(m, d.mf, { coalesce: [] });
+    } else if (d.mt) {
+      setIn(m, d.mt, t.value);
+      if (d.mt.endsWith('.table')) { // a new table: its old column choices no longer apply
+        const base = d.mt.slice(0, -'.table'.length);
+        ['key', 'productKey', 'orderKey', 'variantKey', 'column', 'url', 'primary', 'orderBy'].forEach((k) => {
+          const cur = getIn(m, `${base}.${k}`);
+          if (typeof cur === 'string' && !colsOf(t.value).includes(cur)) setIn(m, `${base}.${k}`, undefined);
+        });
+      }
+    } else if (d.mfilter === 'column') {
+      m.products.filter = t.value ? [{ column: t.value, equals: ((m.products.filter || [])[0] || {}).equals ?? '' }] : [];
+    } else if (d.mstock === 'mode') {
+      m.variants = m.variants || { fields: {} };
+      if (t.value === 'column') m.variants.stock = { column: '' };
+      else if (t.value === 'table') m.variants.stock = { table: '' };
+      else if (t.value === 'fixed') m.variants.stock = { fixed: 0 };
+      else delete m.variants.stock;
+    } else if (d.mstock === 'column') {
+      m.variants.stock = { column: t.value };
+    } else if (d.mpaise) {
+      setIn(m, `${d.mpaise}.amountsIn`, t.checked ? 'paise' : undefined);
+    } else {
+      return false;
+    }
+    render();
+    return true;
+  };
+
   document.addEventListener('change', (e) => {
     const t = e.target;
+    if (S.step === 'map' && S.mapping && onMapChange(t)) { scheduleMapCheck(200); return; }
     if (t.dataset.ai === 'saveKey') S.saveKey = t.checked;
     if (t.dataset.act === 'pick') {
       const id = Number(t.dataset.id);
@@ -500,6 +847,54 @@
         S.apply = await api('POST', '/api/sql/apply', { statements: chosen.map((x) => x.sql) });
         S.schema = S.apply.schema;
         if (S.schema.ready) toast('Your database now matches');
+      });
+    }
+    if (act === 'map-tab') { S.mapTab = el.dataset.tab; return render(); }
+    if (act === 'map-json') {
+      if (!S.mapJson) { S.mapJsonText = JSON.stringify(cleanMapping(), null, 2); S.mapJsonError = ''; }
+      S.mapJson = !S.mapJson;
+      return render();
+    }
+    if (act === 'variants-own') {
+      const m = S.mapping;
+      m.variants = m.variants || { fields: {} };
+      if (el.checked) { delete m.variants.table; delete m.variants.key; delete m.variants.productKey; } else m.variants.table = '';
+      render();
+      return scheduleMapCheck(200);
+    }
+    if (act === 'map-draft') {
+      return run('draft', async () => {
+        const draft = await api('POST', '/api/mapping/draft', { provider: S.provider, api_key: S.apiKey, model: S.model, notes: S.mapNotes, save_key: S.saveKey });
+        S.mapDraft = draft;
+        S.mapping = draft.mapping;
+        S.mapRaw = {};
+        S.mapJsonText = JSON.stringify(draft.mapping, null, 2);
+        if (S.saveKey && S.apiKey) { S.ai = await api('GET', '/api/ai/status'); S.apiKey = ''; }
+        scheduleMapCheck(0);
+        toast(draft.validation.ok ? 'Draft ready — review it, then save' : 'Draft ready — a few fields need you');
+      });
+    }
+    if (act === 'map-dry') {
+      return run('dry', async () => { S.mapDry = await api('POST', '/api/mapping/dry-run', { mapping: cleanMapping() }); });
+    }
+    if (act === 'map-save') {
+      return run('mapsave', async () => {
+        const r = await api('POST', '/api/mapping/save', { mapping: cleanMapping() });
+        if (!r.saved) { S.mapCheck = r.validation; throw new Error('The mapping still has errors.'); }
+        S.schema = r.schema;
+        S.map.saved = true;
+        S.mapDirty = false;
+        toast('Mapping saved — the plugin now uses your tables');
+      });
+    }
+    if (act === 'map-remove') {
+      if (!confirm('Remove the saved mapping?\n\nThe plugin goes back to reading the standard table layout.')) return undefined;
+      return run('mapsave', async () => {
+        const r = await api('POST', '/api/mapping/remove');
+        S.schema = r.schema;
+        S.map.saved = false;
+        S.mapDirty = true;
+        toast('Mapping removed');
       });
     }
     if (act === 'finish') return finishFlow();

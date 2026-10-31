@@ -10,6 +10,7 @@
  *
  * Tables marked optional only power the admin ONDC order-detail screen, not the protocol.
  * The plugin's own tables (ondc_*) come from ../migrations and are checked separately.
+ * A site connected through ondc.mapping.json is checked against its mapping instead (connector/validate.js).
  */
 const ORDER_STATUSES = ['pending', 'confirmed', 'processing_at_workshop', 'packed', 'shipped', 'out_for_delivery', 'delivered', 'cancelled', 'returned'];
 
@@ -109,7 +110,7 @@ const TABLES = [
 ];
 
 /** Tables and columns the plugin's own migrations create. */
-const PLUGIN_TABLES = ['ondc_transactions', 'ondc_messages', 'ondc_bap_controls', 'ondc_orders', 'ondc_issues', 'ondc_issue_actions', 'ondc_ratings', 'ondc_settlements', 'ondc_catalog_rejections', 'ondc_plugin_state'];
+const PLUGIN_TABLES = ['ondc_transactions', 'ondc_messages', 'ondc_bap_controls', 'ondc_orders', 'ondc_issues', 'ondc_issue_actions', 'ondc_ratings', 'ondc_settlements', 'ondc_catalog_rejections', 'ondc_plugin_state', 'ondc_product_settings', 'ondc_order_links'];
 const PLUGIN_COLUMNS = [['products', 'ondc_enabled'], ['products', 'ondc_metadata']];
 
 module.exports = { TABLES, PLUGIN_TABLES, PLUGIN_COLUMNS };

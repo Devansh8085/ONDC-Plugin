@@ -12,6 +12,7 @@
  *   POST /ai/models            the Gemini models this key can use (Google retires ids often)
  *   POST /sql/check            check pasted SQL against the installer's rules
  *   POST /sql/apply            run reviewed statements (re-checked here, one at a time)
+ *   GET  /mapping, POST /mapping/{validate,preview,dry-run,draft,save,remove}   Data mapping (ondc.mapping.json)
  *   POST /complete | /reset    unlock / re-lock the console (see the gate in ../index.js)
  */
 const express = require('express');
@@ -23,6 +24,7 @@ const envSpec = require('./envSpec');
 const { checkEnv, checkSchema } = require('./checks');
 const sqlGuard = require('./sqlGuard');
 const metaconsole = require('./metaconsole');
+const mapping = require('./mapping');
 
 const { getState, setState } = state;
 
@@ -142,6 +144,23 @@ module.exports = ({ migrate }) => {
     await setState('schema_fixes', toJson(log.slice(-200))).catch(() => {});
     return { results, applied: results.filter((r) => r.ok).length, failed: results.some((r) => !r.ok), schema: publicSchema(await checkSchema()) };
   }));
+
+  // Data mapping (install/mapping.js): the same Mapping Studio the setup wizard uses.
+  const aiFail = (err) => (err instanceof metaconsole.AiError ? fail(err.status, err.message) : err);
+  router.get('/mapping', wrap(async () => mapping.state()));
+  router.post('/mapping/validate', wrap(async (req) => mapping.check(req.body?.mapping)));
+  router.post('/mapping/preview', wrap(async (req) => mapping.preview(req.body?.mapping, 5)));
+  router.post('/mapping/dry-run', wrap(async (req) => mapping.dryRun(req.body?.mapping)));
+  router.post('/mapping/draft', wrap(async (req) => {
+    const { provider, api_key: apiKey, model, notes } = req.body || {};
+    try {
+      return await mapping.draft({ provider, apiKey, model, notes });
+    } catch (err) {
+      throw aiFail(err);
+    }
+  }));
+  router.post('/mapping/save', wrap(async (req) => ({ ...await mapping.save(req.body?.mapping), schema: publicSchema(await checkSchema()) })));
+  router.post('/mapping/remove', wrap(async () => ({ ...mapping.remove(), schema: publicSchema(await checkSchema()) })));
 
   router.post('/complete', wrap(async () => {
     const [env, schema] = [checkEnv(), await checkSchema()];

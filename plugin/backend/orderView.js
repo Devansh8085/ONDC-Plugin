@@ -8,7 +8,9 @@
  * stand-in.
  */
 const { settings } = require('./config');
-const { all, one, json } = require('./db');
+const { all, json } = require('./db');
+const { getConnector } = require('./connector');
+const canonical = require('./connector/canonical');
 
 const ADDRESS_KEYS = ['door', 'building', 'locality', 'street', 'city', 'state', 'area_code', 'country'];
 const ITEM_TYPES = new Set(['item']);
@@ -136,21 +138,17 @@ const productsFor = async (itemIds) => {
   const out = {};
   const ids = itemIds.filter(Boolean);
   if (!ids.length) return out;
-  const variants = await all(
-    `SELECT v.sku, v.variant_name, v.id AS variant_id, p.* FROM product_variants v
-     JOIN products p ON p.id = v.product_id WHERE v.sku IN (?)`, [ids],
-  );
+  const variants = await getConnector().variantProductsBySku(ids);
   for (const row of variants) out[row.sku] = row;
   const numeric = {};
   for (const id of ids) {
     if (out[id]) continue;
-    const ref = id.startsWith('prod_') ? id.slice(5) : id;
-    const base = ref.split('_')[0];
-    if (/^\d+$/.test(base)) numeric[id] = Number(base);
+    const productId = canonical.legacyProductId(id);
+    if (productId !== null) numeric[id] = productId;
   }
   const productIds = [...new Set(Object.values(numeric))];
   if (productIds.length) {
-    const rows = await all('SELECT * FROM products WHERE id IN (?)', [productIds]);
+    const rows = await getConnector().productsByIds(productIds);
     const byId = new Map(rows.map((r) => [Number(r.id), r]));
     for (const [id, pid] of Object.entries(numeric)) if (byId.has(pid)) out[id] = byId.get(pid);
   }
@@ -160,10 +158,7 @@ const productsFor = async (itemIds) => {
 /** Cover image per product: the primary image, else the first by sort order. */
 const coverUrls = async (productIds) => {
   if (!productIds.length) return {};
-  const rows = await all(
-    'SELECT product_id, image_url, is_primary FROM product_images WHERE product_id IN (?) ORDER BY is_primary DESC, sort_order, id',
-    [productIds],
-  );
+  const rows = await getConnector().productImages(productIds);
   const chosen = {};
   for (const row of rows) if (!(row.product_id in chosen)) chosen[row.product_id] = absolute(row.image_url);
   return chosen;
@@ -173,10 +168,10 @@ const coverUrls = async (productIds) => {
 const categoryPairs = async (products) => {
   const ids = [...new Set(products.map((p) => p.category_id).filter(Boolean))];
   if (!ids.length) return {};
-  const rows = new Map((await all('SELECT id, parent_id, name FROM categories WHERE id IN (?)', [ids])).map((r) => [Number(r.id), r]));
+  const rows = new Map((await getConnector().categoriesByIds(ids)).map((r) => [Number(r.id), r]));
   const parentIds = [...new Set([...rows.values()].map((r) => r.parent_id).filter((p) => p && !rows.has(Number(p))))];
   if (parentIds.length) {
-    for (const r of await all('SELECT id, parent_id, name FROM categories WHERE id IN (?)', [parentIds])) rows.set(Number(r.id), r);
+    for (const r of await getConnector().categoriesByIds(parentIds)) rows.set(Number(r.id), r);
   }
   const pairs = {};
   for (const [id, category] of rows) {
@@ -263,13 +258,12 @@ const paymentMode = (order, ship) => {
 /** The latest pickup request carrying this order. order_ids is a JSON list, matched in JS. */
 const pickupFor = async (localOrderId) => {
   if (!localOrderId) return null;
-  const rows = await all('SELECT * FROM logistics_pickups WHERE order_ids IS NOT NULL ORDER BY created_at DESC LIMIT 500');
-  return rows.find((row) => (json(row.order_ids, []) || []).map(Number).includes(Number(localOrderId))) || null;
+  return getConnector().getPickup(localOrderId);
 };
 
 const timeline = async (localOrderId) => {
   if (!localOrderId) return [];
-  const rows = await all('SELECT * FROM shipment_events WHERE order_id = ? ORDER BY event_time, id', [localOrderId]);
+  const rows = await getConnector().getShipmentEvents(localOrderId);
   return rows.map((row) => ({
     status: row.status || 'Update',
     location: row.location,
@@ -329,8 +323,8 @@ const statusHistory = async (order) => {
 };
 
 const logisticsView = async (order) => {
-  const local = order.local_order_id ? await one('SELECT * FROM orders WHERE id = ?', [order.local_order_id]) : null;
-  const ship = order.local_order_id ? await one('SELECT * FROM logistics_shipments WHERE order_id = ?', [order.local_order_id]) : null;
+  const local = order.local_order_id ? await getConnector().getOrder(order.local_order_id) : null;
+  const ship = order.local_order_id ? await getConnector().getShipment(order.local_order_id) : null;
   const pickup = await pickupFor(order.local_order_id);
   const hasFulfillment = Boolean(order.fulfillment_id || order.fulfillment_state);
   let courier = null;

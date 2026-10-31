@@ -144,7 +144,7 @@ class AiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-const askClaude = async ({ apiKey, model, prompt }) => {
+const askClaude = async ({ apiKey, model, prompt, system = SYSTEM, schema = OUTPUT_SCHEMA }) => {
   let sdk;
   try {
     sdk = require('@anthropic-ai/sdk');
@@ -159,8 +159,8 @@ const askClaude = async ({ apiKey, model, prompt }) => {
       max_tokens: 32000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      output_config: { effort: 'high', format: { type: 'json_schema', schema: OUTPUT_SCHEMA } },
-      system: SYSTEM,
+      output_config: { effort: 'high', format: { type: 'json_schema', schema } },
+      system,
       messages: [{ role: 'user', content: prompt }]
     }).finalMessage();
     if (message.stop_reason === 'refusal') throw new AiError(422, 'Claude declined this request. Try again, or switch to Gemini.');
@@ -178,13 +178,13 @@ const askClaude = async ({ apiKey, model, prompt }) => {
   }
 };
 
-const askGemini = async ({ apiKey, model, prompt }) => {
+const askGemini = async ({ apiKey, model, prompt, system = SYSTEM, schema = OUTPUT_SCHEMA }) => {
   try {
     const { data } = await axios.post(
       `${GEMINI_API}/models/${encodeURIComponent(model)}:generateContent`,
       {
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: [{ role: 'user', parts: [{ text: `${prompt}\n\nReply with JSON only, shaped exactly like this JSON Schema:\n${JSON.stringify(OUTPUT_SCHEMA)}` }] }],
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: `${prompt}\n\nReply with JSON only, shaped exactly like this JSON Schema:\n${JSON.stringify(schema)}` }] }],
         generationConfig: { responseMimeType: 'application/json' }
       },
       { headers: { 'x-goog-api-key': apiKey }, timeout: 5 * 60 * 1000 }
@@ -251,37 +251,35 @@ const listModels = async ({ provider, apiKey } = {}) => {
   return listGeminiModels(cfg.apiKey);
 };
 
-/** Ask the chosen provider for a fix plan; reads keys and provider from plugin .env if not supplied. */
-const propose = async ({ provider: reqProvider, apiKey: reqApiKey, model: reqModel, notes, schema } = {}) => {
+/**
+ * One JSON answer from the configured provider (keys and provider from the plugin .env unless given),
+ * walking the Gemini fallback models on a busy or retired model.
+ */
+const askJson = async ({ provider: reqProvider, apiKey: reqApiKey, model: reqModel, prompt, system, schema }) => {
   const cfg = getAiConfig({ provider: reqProvider, apiKey: reqApiKey, model: reqModel });
   const { provider, apiKey } = cfg;
-  let useModel = cfg.model;
-
   if (!['claude', 'gemini'].includes(provider)) {
     throw new AiError(400, 'Invalid AI provider. Use "gemini" or "claude" in the plugin .env file.');
   }
   if (!apiKey || apiKey.length < 10) {
     throw new AiError(400, 'MetaConsole AI is not configured. Please check plugin server settings.');
   }
-  const apiKeyValue = apiKey;
-  const prompt = buildPrompt(schema, notes);
   const ask = provider === 'claude' ? askClaude : askGemini;
-  let text;
 
-  // Build candidate model list with automatic fallbacks for high-demand spikes (503 / 429 / 404)
-  const modelsToTry = [useModel];
+  // Candidate models, with automatic fallbacks for high-demand spikes (503 / 429 / 404)
+  const modelsToTry = [cfg.model];
   if (provider === 'gemini') {
     for (const fb of GEMINI_CANDIDATE_MODELS) {
       if (!modelsToTry.includes(fb)) modelsToTry.push(fb);
     }
   }
 
+  let text;
   let lastError = null;
   for (let i = 0; i < modelsToTry.length; i += 1) {
     const candidateModel = modelsToTry[i];
     try {
-      useModel = candidateModel;
-      text = await ask({ apiKey: apiKeyValue, model: useModel, prompt });
+      text = await ask({ apiKey, model: candidateModel, prompt, system, schema });
       lastError = null;
       break;
     } catch (err) {
@@ -293,17 +291,17 @@ const propose = async ({ provider: reqProvider, apiKey: reqApiKey, model: reqMod
       }
     }
   }
-
-  if (!text) {
-    throw lastError || new AiError(502, 'Could not reach AI provider with any available model.');
-  }
-
-  let plan;
+  if (!text) throw lastError || new AiError(502, 'Could not reach AI provider with any available model.');
   try {
-    plan = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''));
+    return JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''));
   } catch {
     throw new AiError(502, 'The AI answer was not valid JSON. Try again.');
   }
+};
+
+/** Ask the chosen provider for a fix plan; reads keys and provider from plugin .env if not supplied. */
+const propose = async ({ provider, apiKey, model, notes, schema } = {}) => {
+  const plan = await askJson({ provider, apiKey, model, prompt: buildPrompt(schema, notes) });
   const statements = (Array.isArray(plan.statements) ? plan.statements : []).map((s, i) => {
     const verdict = sqlGuard.check(s?.sql);
     return { id: i + 1, sql: verdict.sql, purpose: String(s?.purpose || ''), allowed: verdict.ok, kind: verdict.kind || null, reason: verdict.reason || null };
@@ -316,4 +314,99 @@ const propose = async ({ provider: reqProvider, apiKey: reqApiKey, model: reqMod
   };
 };
 
-module.exports = { propose, listModels, getAiConfig, getAiStatus, AiError, DEFAULT_MODELS };
+/* ───────────────────────── mapping drafts ───────────────────────── */
+
+const MAPPING_SCHEMA = {
+  type: 'object',
+  properties: {
+    summary: { type: 'string', description: 'Two or three sentences: which tables hold the products, variants, stock and orders.' },
+    mapping_json: { type: 'string', description: 'The complete ondc.mapping.json, as JSON text.' },
+    confidence: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'e.g. products.fields.base_price or orders.statusMap' },
+          level: { type: 'string', enum: ['high', 'medium', 'low'] },
+          reason: { type: 'string', description: 'One line: why this column, or what is uncertain.' }
+        },
+        required: ['path', 'level', 'reason'],
+        additionalProperties: false
+      }
+    },
+    manual_steps: { type: 'array', items: { type: 'string' }, description: 'What the owner must still decide or check.' }
+  },
+  required: ['summary', 'mapping_json', 'confidence', 'manual_steps'],
+  additionalProperties: false
+};
+
+const MAPPING_SYSTEM = `You are MetaConsole AI, the setup assistant of a reusable ONDC seller plugin.
+The plugin reads and writes the host website's database ONLY through a JSON mapping (ondc.mapping.json) that you write.
+The website's code and tables are never changed. You see table and column names and types, never row data.
+
+Write a mapping that:
+- picks the table holding sellable products, and a filter for the ones on sale (e.g. status = 'active') when a column shows it;
+- picks the variants/SKUs table (omit variants.table when the product row itself is the sellable unit);
+- maps every canonical field you can find a column for, using only the expressions listed in the spec;
+  money stored in paise/cents is converted with {"divide": [column, 100]};
+- uses {"const": value} for values the site does not keep but ONDC needs (time_to_ship in days, package weight in grams,
+  package dimensions in cm, hsn_code, tax_rate_percent) and marks each such guess as low confidence;
+- products need an ONDC category: when the site's category names are not ONDC category names, translate them with
+  {"map": [category name expression, {"site category": "ONDC category"}]} on categories.fields.ondc_category_code (low confidence);
+- maps stock to a plain column (on the variants table, or a stock table with key and variantKey);
+- maps orders/orderLines/statusHistory to the tables where the website keeps its own orders, with plain columns only,
+  fills every NOT NULL column without a default through "columns" or "fixed", and translates every plugin status in statusMap
+  to a value the site's status column accepts (respect ENUM values exactly);
+- sets orders.amountsIn / orderLines.amountsIn to "paise" when amounts are stored as integers in paise.
+Never reference tables that start with ondc_ or plugin_. Never invent tables or columns.
+Give a confidence entry for every mapped field that is not obvious, and for each section. Return JSON matching the schema.`;
+
+const buildMappingPrompt = ({ tables, spec, example, notes, previous }) => [
+  'CANONICAL FIELDS THE PLUGIN NEEDS (required / recommended / optional, per section):', JSON.stringify(spec.canonical),
+  '', 'PLUGIN ORDER STATUSES (every one needs a statusMap entry):', JSON.stringify(spec.statuses),
+  '', 'EXPRESSIONS: "column" | {"col": c} | {"const": v} | {"concat": [e…]} | {"coalesce": [e…]} | {"multiply": [a, b]} | {"divide": [a, b]} | {"json": ["column", "$.path"]} | {"map": [expr, {"site value": "result"}, default?]}',
+  'Filters: [{"column": c, "equals": v} | {"column": c, "in": [v…]} | {"column": c, "isNull": true} | {"column": c, "notNull": true}]',
+  '', 'AN EXAMPLE MAPPING FOR ANOTHER SHOP (shape only; its table names are not this site\'s):', JSON.stringify(example),
+  '', 'THIS WEBSITE\'S TABLES (name, then columns as name type nullability default extra):', JSON.stringify(tables),
+  previous ? `\nYOUR PREVIOUS DRAFT FAILED VALIDATION AGAINST THE LIVE DATABASE. Fix exactly these errors:\n${JSON.stringify(previous.errors)}\nPrevious draft:\n${previous.mapping}` : '',
+  notes ? `\nNOTES FROM THE SITE OWNER:\n${String(notes).slice(0, 2000)}` : ''
+].join('\n');
+
+/**
+ * Draft an ondc.mapping.json for this site. `validate(mapping)` checks it against the live database;
+ * a draft with errors is sent back once with the errors listed. Returns the draft with its
+ * validation, so the owner reviews it before anything is saved.
+ */
+const draftMapping = async ({ provider, apiKey, model, notes, tables, spec, example, validate } = {}) => {
+  let previous = null;
+  for (let round = 0; round < 2; round += 1) {
+    const answer = await askJson({
+      provider, apiKey, model, system: MAPPING_SYSTEM, schema: MAPPING_SCHEMA,
+      prompt: buildMappingPrompt({ tables, spec, example, notes, previous })
+    });
+    let mapping;
+    try {
+      mapping = JSON.parse(String(answer.mapping_json || ''));
+    } catch {
+      previous = { errors: [{ path: '', message: 'mapping_json is not valid JSON' }], mapping: String(answer.mapping_json || '').slice(0, 20000) };
+      continue;
+    }
+    const validation = await validate(mapping);
+    if (validation.ok || round === 1) {
+      return {
+        summary: String(answer.summary || ''),
+        mapping,
+        confidence: (Array.isArray(answer.confidence) ? answer.confidence : []).map((c) => ({
+          path: String(c.path || ''), level: ['high', 'medium', 'low'].includes(c.level) ? c.level : 'medium', reason: String(c.reason || '')
+        })),
+        manual_steps: (Array.isArray(answer.manual_steps) ? answer.manual_steps : []).map(String),
+        validation,
+        repaired: round === 1
+      };
+    }
+    previous = { errors: validation.errors, mapping: JSON.stringify(mapping) };
+  }
+  throw new AiError(502, 'MetaConsole AI could not produce a mapping. Try again, or add notes about your tables.');
+};
+
+module.exports = { propose, draftMapping, listModels, getAiConfig, getAiStatus, AiError, DEFAULT_MODELS };

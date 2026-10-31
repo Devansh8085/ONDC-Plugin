@@ -22,7 +22,9 @@
  */
 const { settings } = require('./config');
 const { nowIso } = require('./context');
-const { pool, query, one, json } = require('./db');
+const { query, json } = require('./db');
+const { getConnector } = require('./connector');
+const canonical = require('./connector/canonical');
 const orderRepo = require('./orderRepo');
 
 // ONDC error codes.
@@ -276,7 +278,7 @@ const findOrder = async (orderId, context = null) => {
 const localOrder = async (order) => {
   if (!order || !order.local_order_id) return null;
   try {
-    return await one('SELECT * FROM orders WHERE id = ?', [order.local_order_id]);
+    return await getConnector().getOrder(order.local_order_id);
   } catch (err) {
     console.error(`[ondc.lifecycle] could not read local order ${order.local_order_id}: ${err.message}`);
     return null;
@@ -287,7 +289,7 @@ const localOrder = async (order) => {
 const shipment = async (order) => {
   if (!order || !order.local_order_id) return null;
   try {
-    return await one('SELECT * FROM logistics_shipments WHERE order_id = ?', [order.local_order_id]);
+    return await getConnector().getShipment(order.local_order_id);
   } catch {
     return null;
   }
@@ -599,41 +601,7 @@ const orderShell = (order, { state, items, fulfillments }) => {
  * 'return_restock' row for the same reference, the same guard the D2C
  * orderController.restockOrder uses, so the two never restock twice.
  */
-const restockLocal = async (local, ondcOrderId) => {
-  const refs = [local.order_number, ondcOrderId, local.channel_order_id].filter(Boolean);
-  const conn = await pool.getConnection();
-  try {
-    await conn.beginTransaction();
-    const [[done]] = await conn.query(
-      "SELECT id FROM inventory_transactions WHERE reference_order_id IN (?) AND transaction_type = 'return_restock' LIMIT 1 FOR UPDATE",
-      [refs],
-    );
-    const [sales] = done ? [[]] : await conn.query(
-      `SELECT warehouse_id, variant_id, -quantity_delta AS qty FROM inventory_transactions
-       WHERE reference_order_id IN (?) AND transaction_type IN ('ondc_sale', 'd2c_sale')`,
-      [refs],
-    );
-    for (const s of sales) {
-      if (!(Number(s.qty) > 0)) continue;
-      await conn.query('UPDATE inventory_stock SET quantity_on_hand = quantity_on_hand + ? WHERE warehouse_id = ? AND variant_id = ?',
-        [s.qty, s.warehouse_id, s.variant_id]);
-      const [[row]] = await conn.query('SELECT quantity_on_hand FROM inventory_stock WHERE warehouse_id = ? AND variant_id = ?',
-        [s.warehouse_id, s.variant_id]);
-      await conn.query(
-        `INSERT INTO inventory_transactions (warehouse_id, variant_id, transaction_type, quantity_delta, balance_after, reference_order_id, notes)
-         VALUES (?, ?, 'return_restock', ?, ?, ?, ?)`,
-        [s.warehouse_id, s.variant_id, s.qty, row ? row.quantity_on_hand : 0, local.order_number,
-          `ONDC order ${ondcOrderId} cancelled — stock restored`],
-      );
-    }
-    await conn.commit();
-  } catch (err) {
-    await conn.rollback();
-    throw err;
-  } finally {
-    conn.release();
-  }
-};
+const restockLocal = (local, ondcOrderId) => getConnector().restockOrder(local, ondcOrderId);
 
 /**
  * Mirror an ONDC-side change onto the store order: status, a history row, and on
@@ -647,7 +615,7 @@ const syncLocalStatus = async (order, status, comment, { restock = false } = {})
     const local = await localOrder(order);
     if (!local) return false;
     if (status && local.status !== status) {
-      await query('UPDATE orders SET status = ? WHERE id = ?', [status, local.id]);
+      await getConnector().setOrderStatus(local.id, status);
     }
     let note = comment;
     if (status === 'cancelled' && local.tracking_number && !['delivered', 'returned', 'cancelled'].includes(local.status)) {
@@ -655,8 +623,7 @@ const syncLocalStatus = async (order, status, comment, { restock = false } = {})
       // an operator should make (it may refuse once the parcel has moved).
       note += ` — courier AWB ${local.tracking_number} is still booked; cancel the shipment in Logistics`;
     }
-    await query('INSERT INTO order_status_history (order_id, status, comment) VALUES (?, ?, ?)',
-      [local.id, status || local.status, String(note).slice(0, 1000)]);
+    await getConnector().addStatusHistory(local.id, status || local.status, note);
     if (restock) {
       try {
         await restockLocal(local, order.order_id);
@@ -1039,13 +1006,10 @@ const productForItem = async (itemId) => {
   const id = String(itemId || '');
   if (!id) return null;
   try {
-    const bySku = await one(
-      'SELECT p.* FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.sku = ? LIMIT 1', [id],
-    );
+    const bySku = await getConnector().productBySku(id);
     if (bySku) return bySku;
-    const ref = id.startsWith('prod_') ? id.slice(5) : id;
-    const base = ref.split('_')[0];
-    if (/^\d+$/.test(base)) return await one('SELECT * FROM products WHERE id = ?', [Number(base)]);
+    const productId = canonical.legacyProductId(id);
+    if (productId !== null) return await getConnector().productById(productId);
   } catch (err) {
     console.error(`[ondc.lifecycle] could not read the product for ${id}: ${err.message}`);
   }
