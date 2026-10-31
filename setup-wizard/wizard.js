@@ -59,13 +59,13 @@
     { key: 'finish', label: 'Finish', sub: 'Go to your admin', icon: 'flag' }
   ];
   const S = {
-    step: 'welcome', done: new Set(), busy: '', error: '',
+    step: 'welcome', busy: '', error: '',
     detect: null, install: null, env: null, envEdits: {}, schema: null,
     ai: null, provider: 'gemini', apiKey: '', model: '', notes: '', saveKey: true, plan: null, picked: new Set(), apply: null, manualSql: '',
     finish: null
   };
   const set = (patch) => { Object.assign(S, patch); render(); };
-  const go = (step) => { if (S.step !== step) S.done.add(S.step); S.error = ''; S.step = step; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); onEnter(step); };
+  const go = (step) => { S.error = ''; S.step = step; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); onEnter(step); };
   const run = async (name, fn) => {
     S.busy = name; S.error = ''; render();
     try { await fn(); } catch (err) { S.error = err.message; } finally { S.busy = ''; render(); }
@@ -74,9 +74,16 @@
 
   /* ---------- steps ---------- */
   const renderRail = () => {
+    // strictly in order: steps before the current one are done, the current one is highlighted,
+    // later ones are still to come (MetaConsole AI shows as skipped when the database already matched)
+    const at = STEPS.findIndex((s) => s.key === S.step);
+    const allDone = Boolean(S.closing);
     $('#steps').innerHTML = STEPS.map((s, i) => {
-      const cls = S.step === s.key ? 'on' : S.done.has(s.key) ? 'done' : (s.key === 'ai' && S.schema?.ready) ? 'skip' : '';
-      return `<li class="${cls}"><span class="n">${S.done.has(s.key) && S.step !== s.key ? icon('check') : i + 1}</span><span><b>${esc(s.label)}</b><small>${esc(s.sub)}</small></span></li>`;
+      const skipped = s.key === 'ai' && i < at && S.schema?.ready && !S.plan;
+      const done = allDone || (i < at && !skipped);
+      const cls = !allDone && i === at ? 'on' : done ? 'done' : skipped ? 'skip' : '';
+      const mark = done ? icon('check') : skipped ? '–' : i + 1;
+      return `<li class="${cls}"><span class="n">${mark}</span><span><b>${esc(s.label)}</b><small>${esc(skipped ? 'Not needed — your database matched' : s.sub)}</small></span></li>`;
     }).join('');
     if (S.detect?.package?.version) $('#brand-version').textContent = `Setup wizard · v${S.detect.package.version}`;
   };
@@ -84,13 +91,42 @@
   const errorBox = () => (S.error ? `<div class="alert bad"><b>Something went wrong.</b>&nbsp;${esc(S.error)}</div>` : '');
   const head = (eyebrow, title, text) => `<header class="head"><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(title)}</h1>${text ? `<p>${text}</p>` : ''}</header>`;
 
+  // missing plugin dependencies: one button, then a live progress bar; the step unlocks by itself when done
+  const depsCard = (dep) => {
+    if (!dep) return '';
+    const running = dep.status === 'running';
+    if (dep.ready && !S.depsJustDone) return '';
+    if (dep.ready) {
+      return `<section class="deps ok"><span class="deps-ico">${icon('check')}</span><div class="deps-t"><b>All dependencies installed</b><span>The plugin has everything it needs. You can continue.</span></div></section>`;
+    }
+    if (running) {
+      return `<section class="deps run" aria-live="polite">
+        <div class="deps-top"><div class="deps-t"><b>Installing dependencies…</b><span>${dep.total > 1 ? `Step ${Math.min(dep.done + 1, dep.total)} of ${dep.total}` : 'This can take a minute'} · keep this page open</span></div><span class="pct">${dep.percent}<small>%</small></span></div>
+        <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${dep.percent}"><i style="width:${dep.percent}%"></i></div>
+      </section>`;
+    }
+    return `<section class="deps ${dep.status === 'error' ? 'bad' : 'warn'}">
+      <span class="deps-ico">${dep.status === 'error' ? '!' : icon('box')}</span>
+      <div class="deps-t"><b>${dep.missing} missing ${dep.missing === 1 ? 'dependency' : 'dependencies'} for the plugin</b>
+        <span>${dep.status === 'error' ? esc(dep.error || 'The install did not finish.') : 'Install them to continue. They are added to your project with npm.'}</span></div>
+      <button class="btn btn-p" data-act="deps-install">${dep.status === 'error' ? 'Try again' : 'Install now'}</button>
+    </section>`;
+  };
+
   const viewWelcome = () => {
     const d = S.detect;
     if (!d) return `<div class="card"><div class="card-b">${S.error ? errorBox() : '<ul class="list"><li><span class="mark run"></span><span class="t">Looking at your project…</span></li></ul>'}</div></div>`;
-    const action = { install: `Install ${d.package.name}`, update: `Update to v${d.package.version}`, reinstall: 'Reinstall', downgrade: `Install v${d.package.version} (older)` }[d.mode];
+    // install / repair / update need the install step; "current" means everything is in place → just Next
+    const action = { install: `Install ${d.package.name}`, repair: 'Install missing parts', update: `Update to v${d.package.version}` }[d.mode];
+    const note = {
+      install: 'Installs into backend/src/plugins and frontend/src/plugins — creates them if needed.',
+      repair: 'Some parts of the plugin are missing. Installing adds them back; your plugin settings (.env) are kept.',
+      update: 'The current version is backed up first. Your plugin settings (.env) are kept.',
+      current: 'Everything is installed. Continue to check your credentials and database.'
+    }[d.mode];
     return `
       <section class="hero">
-        <span class="chip gold"><span class="dot"></span>${d.mode === 'update' ? 'Update available' : d.mode === 'install' ? 'Ready to install' : 'Already installed'}</span>
+        <span class="chip gold"><span class="dot"></span>${{ update: 'Update available', install: 'Ready to install', repair: 'Needs attention', current: 'Installed' }[d.mode]}</span>
         <h1>Sell on India’s open commerce network</h1>
         <p>This wizard puts ${esc(d.package.name)} into <b>${esc(d.project)}</b> and walks you through credentials, a database check and going live. Nothing changes until you press the button below.</p>
         <div class="meta">
@@ -107,22 +143,35 @@
             <span><span class="t">${esc(c.label)}</span><br><span class="d">${esc(c.detail)}</span></span></li>`).join('')}
         </ul></div>
       </section>
+      ${depsCard(d.deps)}
       ${d.warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`).join('')}
-      ${d.mode === 'downgrade' ? '<div class="alert warn">The installed version is newer than this package. Continuing replaces it with the older one (a backup is kept).</div>' : ''}
       ${errorBox()}
       <div class="actions">
-        <span class="d" style="color:var(--tx2);font-size:13px">${d.mode === 'install' ? 'Installs into backend/src/plugins and frontend/src/plugins — creates them if needed.' : 'The current version is backed up to ONDC/backups first. Your plugin settings (.env) are kept.'}</span>
+        <span class="d" style="color:var(--tx2);font-size:13px">${esc(note)}</span>
         <div class="right">
-          ${d.installed ? '<button class="btn btn-g" data-act="skip-install">Skip — continue setup</button>' : ''}
-          <button class="btn btn-p btn-lg" data-act="install" ${d.ready && !S.busy ? '' : 'disabled'}>${spinner('install', 'Installing…') || esc(action)}</button>
+          ${d.mode === 'update' ? `<button class="btn btn-g" data-act="skip-install" ${d.ready ? '' : 'disabled'}>Keep v${esc(d.installed.version)} — Next</button>` : ''}
+          ${d.mode === 'current'
+            ? `<button class="btn btn-p btn-lg" data-act="skip-install" ${d.ready ? '' : 'disabled'}>Next ${icon('chev')}</button>`
+            : `<button class="btn btn-p btn-lg" data-act="install" ${d.ready && !S.busy ? '' : 'disabled'}>${spinner('install', 'Installing…') || esc(action)}</button>`}
         </div>
       </div>`;
   };
 
   const viewInstall = () => {
     const r = S.install;
+    const d = S.detect;
     const mark = { done: 'ok', warn: 'warn', error: 'bad' };
-    return `${head('Step 1', r ? 'Installed' : 'Installing…', r ? 'The plugin is in your project. Next: your ONDC credentials.' : '')}
+    // no install ran in this session (the plugin was already in place): show what is installed, no spinner
+    if (!r && S.busy !== 'install') {
+      return `${head('Step 2', 'Plugin installed', `${esc(d?.package?.name || 'The plugin')} v${esc(d?.installed?.version || d?.package?.version || '')} is already in your project.`)}
+        <section class="card"><div class="card-b"><ul class="list">
+          <li><span class="mark ok">✓</span><span><span class="t">Backend</span><br><span class="d mono">${esc(d?.paths?.pluginBackend || '')}</span></span></li>
+          <li><span class="mark ok">✓</span><span><span class="t">Frontend</span><br><span class="d mono">${esc(d?.paths?.pluginFrontend || '')}</span></span></li>
+          <li><span class="mark ok">✓</span><span><span class="t">Plugin loaders</span><br><span class="d">Your site loads the plugin</span></span></li>
+        </ul></div></section>
+        <div class="actions"><button class="btn btn-g" data-act="go" data-to="welcome">Back</button><div class="right"><button class="btn btn-p" data-act="go" data-to="env">Next: credentials ${icon('chev')}</button></div></div>`;
+    }
+    return `${head('Step 2', r ? 'Installed' : 'Installing…', r ? 'The plugin is in your project. Next: your ONDC credentials.' : 'Copying the plugin into your project. This takes a few seconds.')}
       <section class="card"><div class="card-b"><ul class="list">
         ${r ? r.steps.map((s) => `<li><span class="mark ${mark[s.status] || 'ok'}">${s.status === 'done' ? '✓' : '!'}</span><span><span class="t">${esc(s.label)}</span><br><span class="d mono">${esc(s.detail)}</span></span></li>`).join('')
         : '<li><span class="mark run"></span><span class="t">Copying files and setting up loaders…</span></li>'}
@@ -136,9 +185,9 @@
 
   const viewEnv = () => {
     const f = S.env;
-    if (!f) return `${head('Step 2', 'Credentials', '')}<div class="card"><div class="card-b">${errorBox() || '<ul class="list"><li><span class="mark run"></span><span class="t">Reading your settings…</span></li></ul>'}</div></div>`;
+    if (!f) return `${head('Step 3', 'Credentials', '')}<div class="card"><div class="card-b">${errorBox() || '<ul class="list"><li><span class="mark run"></span><span class="t">Reading your settings…</span></li></ul>'}</div></div>`;
     const t = f.totals;
-    return `${head('Step 2', 'Credentials & seller details', `Saved to <code>${esc(f.file)}</code> — the plugin’s own settings file, separate from your site’s .env. Secret values are never shown; leave them blank to keep what is saved.`)}
+    return `${head('Step 3', 'Credentials & seller details', `Saved to <code>${esc(f.file)}</code> — the plugin’s own settings file, separate from your site’s .env. Secret values are never shown; leave them blank to keep what is saved.`)}
       <div class="stats">
         <div class="stat"><b>${t.ok}</b><span>Set</span></div>
         <div class="stat"><b>${t.missing}</b><span>Missing</span></div>
@@ -173,7 +222,7 @@
 
   const viewDb = () => {
     const s = S.schema;
-    return `${head('Step 3', 'Database check', s ? `Checking <code>${esc(s.database || 'your database')}</code> against every table and column the plugin’s SQL uses.` : '')}
+    return `${head('Step 4', 'Database check', s ? `Checking <code>${esc(s.database || 'your database')}</code> against every table and column the plugin’s SQL uses.` : '')}
       ${!s ? `<div class="card"><div class="card-b">${errorBox() || '<ul class="list"><li><span class="mark run"></span><span class="t">Reading your database structure…</span></li></ul>'}</div></div>` : `
       <div class="stats">
         <div class="stat"><b>${s.totals.tables}</b><span>Tables checked</span></div>
@@ -206,7 +255,7 @@
     const p = S.plan;
     const allowed = p ? p.statements.filter((x) => x.allowed) : [];
     const chosen = allowed.filter((x) => S.picked.has(x.id));
-    return `${head('Step 4', 'MetaConsole AI', 'Drafts the SQL that makes your database fit the plugin. It may only add columns, indexes, tables and views — anything else is refused. Take a database backup before applying.')}
+    return `${head('Step 5', 'MetaConsole AI', 'Drafts the SQL that makes your database fit the plugin. It may only add columns, indexes, tables and views — anything else is refused. Take a database backup before applying.')}
       <section class="card"><div class="card-b" style="display:grid;gap:16px">
         <div class="choices">
           ${['gemini', 'claude'].map((k) => `<button class="choice ${S.provider === k ? 'on' : ''}" data-act="provider" data-p="${k}"><b>${k === 'gemini' ? 'Gemini' : 'Claude'}</b><small>by ${k === 'gemini' ? 'Google' : 'Anthropic'}${a?.defaults ? ` · ${esc(a.defaults[k])}` : ''}</small></button>`).join('')}
@@ -245,19 +294,25 @@
 
   const viewFinish = () => {
     const f = S.finish;
-    if (f) {
-      return `<section class="card"><div class="done">
-        <div class="big">${icon('check')}</div>
-        <h1>ONDC is set up</h1>
-        <p>The plugin is installed and its console is unlocked. ${f.env_ready ? '' : 'Some credentials are still missing — the ONDC dashboard lists them.'} This wizard has stopped; you can close this tab.</p>
-        <ol class="next">
-          <li>Restart your backend (e.g. <code>npm run dev</code> in <code>${esc(f.paths.backend || 'backend')}</code>) and your frontend.</li>
-          <li>Open your admin panel → <b>Sales channels → ONDC network</b>.</li>
-          <li>Register with ONDC, then set <code>ONDC_ENABLED=true</code> in the plugin .env and restart.</li>
-          <li>Commit <code>${esc(f.paths.pluginBackend || 'backend/src/plugins/ondc')}</code> and <code>${esc(f.paths.pluginFrontend || 'frontend/src/plugins/ondc')}</code> and deploy as usual. The plugin .env is not committed — put it on your server separately.</li>
-        </ol></div></section>`;
+    if (f && S.closing) {
+      const c = S.closing;
+      const stages = ['Setup marked complete', 'Removing the setup files', 'Opening your website'];
+      const failed = c.cleanup && !c.cleanup.removed;
+      return `<section class="card"><div class="closing">
+        <div class="orb ${c.stage >= 3 && !failed ? 'done' : ''}" aria-hidden="true"><span></span><i>${icon('check')}</i></div>
+        <h1>${failed ? 'ONDC is set up' : c.stage >= 3 ? 'All done' : 'Finishing up…'}</h1>
+        <p>${failed ? 'Everything is installed. The setup folder could not be removed automatically.' : `Taking you to <b>${esc(f.redirect)}</b>. Your ONDC console is in the admin panel under <b>Sales channels → ONDC network</b>.`}</p>
+        <ul class="stages">${stages.map((label, i) => {
+          const n = i + 1;
+          const state = failed && n === 2 ? 'bad' : c.stage > n || (c.stage === 3 && n === 3 && !failed) ? 'ok' : c.stage === n ? 'run' : 'wait';
+          return `<li class="${state}"><span class="mark ${state === 'wait' ? 'info' : state}">${state === 'ok' ? '✓' : state === 'bad' ? '!' : state === 'wait' ? n : ''}</span>${esc(label)}</li>`;
+        }).join('')}</ul>
+        ${failed ? `<div class="alert warn" style="text-align:left;margin-top:20px">${esc(c.cleanup.error || 'Unknown error.')} Delete the <code>${esc(c.cleanup.folder || 'ONDC')}</code> folder from your project root yourself.</div>
+          <p style="margin-top:18px"><a class="btn btn-p" href="${esc(f.redirect)}">Open my website</a></p>` : ''}
+        ${f.env_ready ? '' : '<p class="small-note">Some credentials are still missing — the ONDC dashboard lists them.</p>'}
+      </div></section>`;
     }
-    return `${head('Step 5', 'Ready to finish', 'Marks setup as complete in your database, which unlocks the ONDC console in your admin panel.')}
+    return `${head('Step 6', 'Ready to finish', 'Marks setup as complete in your database, which unlocks the ONDC console in your admin panel.')}
       <section class="card"><div class="card-b"><ul class="list">
         <li><span class="mark ok">✓</span><span><span class="t">Plugin installed</span><br><span class="d">${esc(S.detect?.paths?.pluginBackend || '')} · ${esc(S.detect?.paths?.pluginFrontend || '')}</span></span></li>
         <li><span class="mark ${S.env?.ready ? 'ok' : 'warn'}">${S.env?.ready ? '✓' : '!'}</span><span><span class="t">Credentials</span><br><span class="d">${S.env?.ready ? 'All required settings are valid' : 'Some are missing — you can add them later; the dashboard will remind you'}</span></span></li>
@@ -294,6 +349,64 @@
     if (step === 'finish' && (!S.env || !S.schema)) run('pre', async () => { S.env = S.env || await api('GET', '/api/env'); S.schema = await api('GET', '/api/schema'); });
   };
 
+  /* ---------- dependencies: start the install, then poll until it's done ---------- */
+  let depTimer = null;
+  const pollDeps = () => {
+    clearInterval(depTimer);
+    depTimer = setInterval(async () => {
+      try {
+        const dep = await api('GET', '/api/deps');
+        S.detect.deps = dep;
+        if (dep.status !== 'running') {
+          clearInterval(depTimer);
+          S.detect = await api('GET', '/api/detect'); // checks + "ready" flip without a page refresh
+          if (dep.ready) { S.depsJustDone = true; toast('Dependencies installed'); }
+        }
+        if (S.step === 'welcome') render();
+      } catch { /* the server is busy installing; try again on the next tick */ }
+    }, 600);
+  };
+  const installDeps = async () => {
+    S.error = '';
+    try {
+      S.detect.deps = await api('POST', '/api/deps/install');
+      render();
+      pollDeps();
+    } catch (err) {
+      S.error = err.message; render();
+    }
+  };
+
+  /* ---------- finishing: mark complete → remove the ONDC folder → go to the website ---------- */
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const finishFlow = async () => {
+    S.busy = 'finish'; S.error = ''; render();
+    try {
+      S.finish = await api('POST', '/api/finish');
+    } catch (err) {
+      S.busy = ''; S.error = err.message; render();
+      return;
+    }
+    S.busy = '';
+
+    S.closing = { stage: 1 }; render();
+    await sleep(900);
+    S.closing.stage = 2; render();
+    let cleanup;
+    try {
+      cleanup = await api('POST', '/api/cleanup');
+    } catch (err) {
+      cleanup = { removed: false, error: err.message };
+    }
+    await sleep(700);
+    S.closing.cleanup = cleanup;
+    S.closing.stage = 3; render();
+    if (!cleanup.removed) return;
+    try { sessionStorage.removeItem('ondc-setup-token'); } catch { /* ignore */ }
+    await sleep(1400);
+    location.replace(cleanup.redirect || S.finish.redirect || '/');
+  };
+
   /* ---------- events ---------- */
   document.addEventListener('input', (e) => {
     const t = e.target;
@@ -315,13 +428,14 @@
     if (!el || el.disabled || el.dataset.act === 'pick') return;
     const act = el.dataset.act;
     if (act === 'go') return go(el.dataset.to);
-    if (act === 'skip-install') return go('env');
+    if (act === 'skip-install') return go('install');
+    if (act === 'deps-install') return installDeps();
     if (act === 'install') {
       return run('install', async () => {
         S.step = 'install'; render();
         S.install = await api('POST', '/api/install');
         S.detect = S.install.detect;
-        S.done.add('welcome');
+
         toast('Plugin installed');
       });
     }
@@ -388,12 +502,7 @@
         if (S.schema.ready) toast('Your database now matches');
       });
     }
-    if (act === 'finish') {
-      return run('finish', async () => {
-        S.finish = await api('POST', '/api/finish');
-        S.done = new Set(STEPS.map((s) => s.key));
-      });
-    }
+    if (act === 'finish') return finishFlow();
     return undefined;
   });
 
@@ -403,6 +512,9 @@
     S.error = 'This page needs the link printed in the terminal (it carries a one-time key). Run  node ONDC/setup.js  again and open that link.';
     render();
   } else {
-    run('detect', async () => { S.detect = await api('GET', '/api/detect'); });
+    run('detect', async () => {
+      S.detect = await api('GET', '/api/detect');
+      if (S.detect.deps?.status === 'running') pollDeps(); // page reloaded during an install: pick it up again
+    });
   }
 })();

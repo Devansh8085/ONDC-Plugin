@@ -78,18 +78,18 @@ const settings = {
   // ── Seller of record ──────────────────────────────────────────────────────
   ONDC_SELLER_NAME: env('SELLER_NAME'),
   ONDC_SELLER_CODE: env('SELLER_CODE'),
-  ONDC_SELLER_CITY: env('SELLER_CITY', 'std:0755'),
+  ONDC_SELLER_CITY: env('SELLER_CITY'),
   ONDC_SELLER_GST: env('SELLER_GST'),
   ONDC_SELLER_PAN: env('SELLER_PAN'),
   ONDC_SUPPORT_EMAIL: env('SELLER_SUPPORT_EMAIL'),
   ONDC_SUPPORT_PHONE: env('SELLER_SUPPORT_PHONE'),
   ONDC_SELLER_ADDRESS: env('SELLER_ADDRESS'),
-  ONDC_SELLER_LOCALITY: env('SELLER_LOCALITY', 'Arera Colony'),
-  ONDC_SELLER_STREET: env('SELLER_STREET', 'E-8 Arera Colony'),
-  ONDC_SELLER_CITY_NAME: env('SELLER_CITY_NAME', 'Bhopal'),
-  ONDC_SELLER_PINCODE: env('SELLER_PINCODE', '462016'),
-  ONDC_SELLER_STATE: env('SELLER_STATE', 'MP'),
-  ONDC_SELLER_GPS: env('SELLER_GPS', '23.2156,77.4304'),
+  ONDC_SELLER_LOCALITY: env('SELLER_LOCALITY'),
+  ONDC_SELLER_STREET: env('SELLER_STREET'),
+  ONDC_SELLER_CITY_NAME: env('SELLER_CITY_NAME'),
+  ONDC_SELLER_PINCODE: env('SELLER_PINCODE'),
+  ONDC_SELLER_STATE: env('SELLER_STATE'),
+  ONDC_SELLER_GPS: env('SELLER_GPS'),
   ONDC_SELLER_RADIUS_KM: env('SELLER_RADIUS_KM', '30'),
   ONDC_SELLER_LOGO_URL: env('SELLER_LOGO_URL'),
   ONDC_STORE_OPEN: env('ONDC_STORE_OPEN', '0000'),
@@ -112,9 +112,9 @@ const settings = {
   ONDC_DEFAULT_HEIGHT_CM: num('ONDC_DEFAULT_HEIGHT_CM', 5),
   ONDC_DEFAULT_TIME_TO_SHIP: env('ONDC_DEFAULT_TIME_TO_SHIP', 'PT48H'),
   ONDC_DEFAULT_RETURN_WINDOW: env('ONDC_DEFAULT_RETURN_WINDOW', 'P7D'),
-  ONDC_DEFAULT_IMAGE_URL: env('ONDC_DEFAULT_IMAGE_URL', 'https://chaapakhana.com/logo.png'),
+  ONDC_DEFAULT_IMAGE_URL: env('ONDC_DEFAULT_IMAGE_URL'),
   // Turns a relative /uploads/... image path into an absolute URL buyer apps can load.
-  ONDC_PUBLIC_ASSET_BASE: env('ONDC_PUBLIC_ASSET_BASE', env('FRONTEND_URL', 'https://chaapakhana.com')).replace(/\/+$/, ''),
+  ONDC_PUBLIC_ASSET_BASE: env('ONDC_PUBLIC_ASSET_BASE', env('FRONTEND_URL')).replace(/\/+$/, ''),
 
   // ── Quoting ───────────────────────────────────────────────────────────────
   // Charges are held in paise and converted to rupees once, at the edge.

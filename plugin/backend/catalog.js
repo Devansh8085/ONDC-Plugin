@@ -413,7 +413,7 @@ const itemRating = (product) => {
   return Number.isFinite(n) && n > 0 ? String(Math.min(5, Math.round(n * 10) / 10)) : '5';
 };
 
-const brand = (product) => text(meta(product).brand, settings.ONDC_SELLER_NAME, 'Chaapakhana');
+const brand = (product) => text(meta(product).brand, settings.ONDC_SELLER_NAME);
 
 /** Variant colour as a hex; the RET schemas reject a colour name in `colour`. */
 const variantColour = (product, variant) => {
@@ -467,7 +467,7 @@ const consumerCare = (product) => {
     const parts = raw.split(',').map((p) => p.trim()).filter(Boolean);
     if (parts.length === 3) return parts.join(',');
   }
-  return [text(settings.ONDC_SELLER_NAME, 'Chaapakhana'), text(settings.ONDC_SUPPORT_EMAIL), text(settings.ONDC_SUPPORT_PHONE)].join(',');
+  return [text(settings.ONDC_SELLER_NAME), text(settings.ONDC_SUPPORT_EMAIL), text(settings.ONDC_SUPPORT_PHONE)].join(',');
 };
 
 const sellerContact = () => ({ phone: text(settings.ONDC_SUPPORT_PHONE), email: text(settings.ONDC_SUPPORT_EMAIL) });
@@ -586,7 +586,7 @@ const buildItem = (product, variant, fields, locationId = LOCATION_ID, opts = {}
     '@ondc/org/available_on_cod': false,
     '@ondc/org/contact_details_consumer_care': consumerCare(product),
     '@ondc/org/statutory_reqs_packaged_commodities': {
-      manufacturer_or_packer_name: text(product.packer_name, product.manufacturer_name, settings.ONDC_SELLER_NAME, 'Chaapakhana'),
+      manufacturer_or_packer_name: text(product.packer_name, product.manufacturer_name, settings.ONDC_SELLER_NAME),
       manufacturer_or_packer_address: text(product.packer_address, product.manufacturer_address, settings.ONDC_SELLER_ADDRESS,
         `${settings.ONDC_SELLER_STREET}, ${settings.ONDC_SELLER_CITY_NAME} - ${settings.ONDC_SELLER_PINCODE}`),
       common_or_generic_name_of_commodity: text(categoryName, fields.category_id, product.title),
