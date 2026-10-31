@@ -1,0 +1,25 @@
+{
+  "key": "ondc",
+  "name": "ONDC Network",
+  "version": "1.0.0",
+  "next": "/admin/ondc/install",
+  "welcome": {
+    "eyebrow": "New plugin ready to install",
+    "title": "Sell on India’s open commerce network",
+    "tagline": "Put your catalogue in front of every buyer app on ONDC, and run it all from this admin panel.",
+    "features": [
+      { "icon": "network", "title": "One catalogue, every buyer app", "text": "Your products and stock go out to the whole network as a Beckn 1.2.5 seller node." },
+      { "icon": "orders", "title": "Orders land with your own", "text": "ONDC orders become normal store orders — same stock, same shipping, same dashboard." },
+      { "icon": "shield", "title": "Grievances & settlements built in", "text": "IGM complaints with their response clock, and RSF reconciliation of every payout." },
+      { "icon": "sparkles", "title": "Guided setup with MetaConsole AI", "text": "Checks your credentials and database, and drafts a safe fix if anything doesn’t fit." }
+    ],
+    "steps": [
+      { "title": "Install", "text": "Files move into the backend and frontend" },
+      { "title": "Credentials", "text": "Keys and seller details in .env" },
+      { "title": "Database", "text": "Your tables checked against the plugin" },
+      { "title": "MetaConsole AI", "text": "Only if something needs fixing" },
+      { "title": "Go live", "text": "Register with ONDC and switch on" }
+    ],
+    "note": "Takes about a minute. Your website keeps running while it installs."
+  }
+}
