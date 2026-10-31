@@ -128,7 +128,8 @@ const callbackUrl = (bapUri, action) => {
  * name. `extraHeaders` (e.g. X-ONDC-Search-Response) are applied BEFORE signing
  * so they can never displace Authorization.
  *
- * Resolves to { status, verdict, error } — never rejects.
+ * Resolves to { status, verdict, error, delivered } — never rejects. delivered: a 2xx that is not a NACK
+ * (a redirect is not delivery: the body is never re-sent elsewhere).
  */
 const postCallback = async (bapUri, action, payload, extraHeaders = {}) => {
   const transactionId = payload?.context?.transaction_id || '';
@@ -157,6 +158,8 @@ const postCallback = async (bapUri, action, payload, extraHeaders = {}) => {
       timeout: CALLBACK_TIMEOUT_MS,
       transformRequest: [(data) => data],
       validateStatus: () => true,
+      // never follow a redirect: it would re-send our signed body to an address we never chose
+      maxRedirects: 0,
     });
     status = response.status;
     body = response.data;
@@ -167,7 +170,7 @@ const postCallback = async (bapUri, action, payload, extraHeaders = {}) => {
   }
   await recordOutbound(transactionId, action, payload, status, body);
   const [verdict, error] = parseBuyerReply(body);
-  return { status, verdict, error };
+  return { status, verdict, error, delivered: status >= 200 && status < 300 && verdict !== 'NACK' };
 };
 
 /**

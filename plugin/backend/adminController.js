@@ -1232,6 +1232,8 @@ const orderDetail = async (req) => {
     pushed_state: order.pushed_state ?? null,
     delivered_at: order.delivered_at ?? null,
     cancellation_reason_id: order.cancellation_reason_id ?? null,
+    // the order page's returns workbench reads these (the rest of the amendment log stays server-side)
+    amendments: { returns: (order.amendments || {}).returns || [] },
     created_at: order.created_at,
     updated_at: order.updated_at,
     view: shapeView(view, order),
@@ -1262,6 +1264,8 @@ const blockBuyerApp = async (req) => {
   const bapId = String(body.bap_id || '').trim();
   if (!bapId) throw new HttpError(422, 'bap_id is required');
   if (typeof body.is_blocked !== 'boolean') throw new HttpError(422, 'is_blocked must be a boolean');
+  // Blocking is a safety switch any ONDC operator may pull; lifting it is an admin decision.
+  if (!body.is_blocked && req.user?.role !== 'admin') throw new HttpError(403, 'Only an admin can unblock a buyer app.');
   const ts = now();
   await query(
     `INSERT INTO ondc_bap_controls (bap_id, is_blocked, reason, first_seen_at, last_seen_at, updated_at)
@@ -1269,6 +1273,17 @@ const blockBuyerApp = async (req) => {
      ON DUPLICATE KEY UPDATE is_blocked = VALUES(is_blocked), reason = VALUES(reason), updated_at = VALUES(updated_at)`,
     [bapId, body.is_blocked ? 1 : 0, body.reason ?? null, ts, ts, ts],
   );
+  // audit trail: who blocked or unblocked which buyer app, and why (last 200, in the plugin's state table)
+  try {
+    // eslint-disable-next-line global-require
+    const { getState, setState } = require('./install/state');
+    const log = json(await getState('bap_audit'), []) || [];
+    log.push({ at: ts, bap_id: bapId, action: body.is_blocked ? 'block' : 'unblock', reason: body.reason ?? null, by: req.user?.id ?? null, role: req.user?.role ?? null });
+    await setState('bap_audit', JSON.stringify(log.slice(-200)));
+  } catch (err) {
+    console.warn(`[ondc.admin] could not record the buyer-app audit entry: ${err.message}`);
+  }
+  console.log(`[ondc.admin] buyer app ${bapId} ${body.is_blocked ? 'blocked' : 'unblocked'} by user ${req.user?.id ?? '?'}`);
   return bapShape(await one('SELECT * FROM ondc_bap_controls WHERE bap_id = ?', [bapId]));
 };
 
@@ -1762,11 +1777,18 @@ const invoice = async (req, res) => {
   return undefined;
 };
 
+/** Health check page: install, configuration, go-live, catalogue and network in one report (health.js). */
+const health = () => require('./health').report({ status, catalogRows }); // eslint-disable-line global-require
+/** The switch's live map: website tables ↔ bridge operations ↔ ONDC calls (bridge.js). */
+const bridge = () => require('./bridge').bridge({ catalogRows }); // eslint-disable-line global-require
+
 module.exports = {
   HttpError,
   wrap,
   MAINTENANCE_TABLES,
   status,
+  health,
+  bridge,
   catalog,
   toggleProduct,
   bulkToggle,

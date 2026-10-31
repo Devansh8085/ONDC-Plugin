@@ -34,7 +34,8 @@ const GROUPS = [
       { name: 'ONDC_REGISTRY_ENC_PUBLIC_KEY', hint: 'ONDC’s X25519 public key for this environment (from the onboarding docs).' },
       { name: 'ONDC_SITE_VERIFICATION_REQUEST_ID', hint: 'Shown on /ondc-site-verification.html while subscribing.' },
       { name: 'ONDC_DOMAINS', example: 'ONDC:RET12,ONDC:RET16', hint: 'Retail domains you sell in, comma-separated.' },
-      { name: 'ONDC_SUBSCRIBER_HOST_PREFIXES', example: 'preprod.,prod.', hint: 'Hosts whose root path is the ONDC protocol API.' }
+      { name: 'ONDC_SUBSCRIBER_HOST_PREFIXES', example: 'preprod.,prod.', hint: 'Hosts whose root path is the ONDC protocol API.' },
+      { name: 'ONDC_ALLOW_INSECURE', example: 'false', hint: 'Local testing only: lets ?insecure=1 skip signatures from this machine. Never on a public node.', check: isFlag }
     ]
   },
   {

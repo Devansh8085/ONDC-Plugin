@@ -138,8 +138,13 @@ const productsFor = async (itemIds) => {
   const out = {};
   const ids = itemIds.filter(Boolean);
   if (!ids.length) return out;
-  const variants = await getConnector().variantProductsBySku(ids);
-  for (const row of variants) out[row.sku] = row;
+  // pack items ("<sku>_2") are looked up by their single sku
+  const variants = await getConnector().variantProductsBySku(canonical.candidateSkus(ids));
+  const bySku = new Map(variants.map((row) => [String(row.sku), row]));
+  for (const id of ids) {
+    const hit = canonical.resolveItem(bySku, id);
+    if (hit) out[id] = hit.variant;
+  }
   const numeric = {};
   for (const id of ids) {
     if (out[id]) continue;

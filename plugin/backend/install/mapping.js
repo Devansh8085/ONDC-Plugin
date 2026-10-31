@@ -1,5 +1,5 @@
 /**
- * Mapping Studio service: everything the setup wizard and the admin "Data mapping" page do with
+ * Mapping Studio service: everything both setup wizards (node ONDC/setup.js and the admin one) do with
  * ondc.mapping.json. Shared, so both screens behave the same.
  *
  *   state()            the active connector, the saved mapping (or the example), the site's tables
@@ -45,8 +45,13 @@ const siteTables = async () => {
 
 const state = async () => {
   const saved = readSaved();
+  // does the site already fit the standard layout? then no mapping is needed at all
+  // eslint-disable-next-line global-require
+  const schema = await require('./checks').checkSchema();
   return {
     active: connectorIndex.getConnector().name,
+    native: { ready: schema.connector === 'native' && schema.totals.blocking === 0, blocking: schema.totals.blocking },
+    ai: require('./metaconsole').getAiStatus(), // eslint-disable-line global-require
     saved: Boolean(saved),
     invalid_file: saved && saved.__invalid ? saved.__invalid : null,
     mapping: saved && !saved.__invalid ? saved : null,

@@ -19,7 +19,7 @@
  *    rebuilt would drift from the one the buyer app holds.
  *
  * What we never do is resolve a complaint automatically without a human having
- * offered the options. That is a decision at the Directorate, and an automatic
+ * offered the options. That is a decision for the seller, and an automatic
  * "resolved" closes a grievance nobody read. (ONDC_IGM_AUTO_RESOLVE only delivers
  * an option a human already offered and the buyer accepted.)
  *
@@ -274,7 +274,7 @@ const RESPONDENT_ACTIONS = {
   PROCESSING: {
     status: 'PROCESSING',
     label: 'Acknowledge and start work',
-    default_desc: 'The Directorate is reviewing your complaint.',
+    default_desc: 'We are reviewing your complaint.',
     needs: null,
   },
   INFO_REQUESTED: {
@@ -1087,7 +1087,7 @@ const nextQuestionName = async (issue) => {
  * Record an operator's decision. Resolves to {ok, detail}.
  *
  * Does NOT send: pushOnIssue does, and the caller decides whether to. Separated so
- * that a buyer app we cannot reach never rolls back a decision the Directorate has
+ * that a buyer app we cannot reach never rolls back a decision the seller has
  * made and recorded.
  */
 async function applyAction(issue, action, shortDesc = '', { questionName = '', options = null } = {}) {
@@ -1166,6 +1166,9 @@ async function pushOnIssue(issue) {
 }
 
 module.exports = {
+  // the GRO the network is told about, so the console shows the same one
+  ourActors,
+  groName,
   ERR_ISSUE_NOT_FOUND,
   ERR_INVALID_ISSUE,
   NP_ID,

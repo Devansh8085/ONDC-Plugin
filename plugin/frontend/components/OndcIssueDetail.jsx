@@ -63,7 +63,7 @@ export function OndcIssueDetail({ issueId }) {
       backLabel="All issues"
       actions={issue && (
         <button type="button" onClick={() => {
-          try { downloadIssueReport(issue); } catch (e) { notify({ type: 'error', title: 'Could not open the report', text: e.message }); }
+          try { downloadIssueReport(issue, { seller: ourName }); } catch (e) { notify({ type: 'error', title: 'Could not open the report', text: e.message }); }
         }} className="h-8 px-3 rounded-xl bg-[#C20018] text-white text-[13px] font-semibold hover:bg-[#A80015] inline-flex items-center gap-1.5">
           <Download size={14} /> Download PDF
         </button>

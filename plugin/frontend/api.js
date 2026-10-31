@@ -112,6 +112,8 @@ export const ondcMappingApi = {
 
 export const ondcAdminApi = {
   status: () => get('/status'),
+  health: () => get('/health'),
+  bridge: () => get('/health/bridge'),
   stats: () => get('/stats'),
   catalog: (only = 'all') => get(`/catalog?only=${enc(only)}`),
   toggleProduct: ({ productId, enabled }) => patch(`/catalog/${enc(productId)}`, { ondc_enabled: enabled }),
@@ -283,6 +285,10 @@ export function useOndcMutation(fn, { invalidate = true } = {}) {
 // ── Named hooks (one per endpoint, same names as the source console) ─────────
 
 export const useOndcStatus = () => useOndcQuery('status', ondcAdminApi.status);
+// Health check page: install, configuration, go-live, catalogue and network in one report
+export const useOndcHealth = () => useOndcQuery('health', ondcAdminApi.health);
+// the switch's live map (website tables ↔ bridge operations ↔ ONDC calls); traffic counts move, so refresh now and then
+export const useOndcBridge = (opts = {}) => useOndcQuery('bridge', ondcAdminApi.bridge, { refetchInterval: 60000, ...opts });
 // Protocol traffic moves constantly; a stale count on an ops screen misleads.
 export const useOndcStats = () => useOndcQuery('stats', ondcAdminApi.stats, { refetchInterval: 30000 });
 export const useOndcCatalog = (only = 'all') => useOndcQuery(`catalog:${only}`, () => ondcAdminApi.catalog(only), { keepPrevious: true });

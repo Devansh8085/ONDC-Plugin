@@ -447,7 +447,8 @@ const documentsBlock = (order) => {
   const base = (settings.BPP_BASE_URI
     || (settings.BPP_SUBSCRIBER_ID ? `https://${settings.BPP_SUBSCRIBER_ID}` : '')).replace(/\/+$/, '');
   if (!base) return []; // no public address configured yet: no invoice link rather than a wrong one
-  return [{ url: `${base}/api/ondc/orders/${order.order_id}/invoice`, label: 'Invoice' }];
+  // BPP_BASE_URI is where buyer apps reach our protocol router, which serves this publicly
+  return [{ url: `${base}/orders/${encodeURIComponent(order.order_id)}/invoice`, label: 'Invoice' }];
 };
 
 const contact = (phone, email) => {
@@ -1008,6 +1009,11 @@ const productForItem = async (itemId) => {
   try {
     const bySku = await getConnector().productBySku(id);
     if (bySku) return bySku;
+    // a pack item ("<sku>_2") is the same product as its single sku
+    if (id.endsWith(canonical.PACK_SUFFIX)) {
+      const single = await getConnector().productBySku(id.slice(0, -canonical.PACK_SUFFIX.length));
+      if (single) return single;
+    }
     const productId = canonical.legacyProductId(id);
     if (productId !== null) return await getConnector().productById(productId);
   } catch (err) {

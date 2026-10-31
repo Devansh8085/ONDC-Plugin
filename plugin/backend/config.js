@@ -100,6 +100,8 @@ const settings = {
   // Placeholders are applied at publish time only, never written to products,
   // and refused outright in prod (see placeholdersActive()).
   ONDC_PLACEHOLDER_CATALOG: flag('ONDC_PLACEHOLDER_CATALOG', false),
+  // ?insecure=1 (skip signature checks) also needs this, a non-production environment and a loopback caller
+  ONDC_ALLOW_INSECURE: flag('ONDC_ALLOW_INSECURE', false),
   ONDC_TEST_CATALOG_REJECTION: flag('ONDC_TEST_CATALOG_REJECTION', false),
   ONDC_TEST_OUT_OF_STOCK: flag('ONDC_TEST_OUT_OF_STOCK', false),
   ONDC_TEST_OUT_OF_STOCK_ITEM: env('ONDC_TEST_OUT_OF_STOCK_ITEM'),

@@ -262,7 +262,7 @@ const askJson = async ({ provider: reqProvider, apiKey: reqApiKey, model: reqMod
     throw new AiError(400, 'Invalid AI provider. Use "gemini" or "claude" in the plugin .env file.');
   }
   if (!apiKey || apiKey.length < 10) {
-    throw new AiError(400, 'MetaConsole AI is not configured. Please check plugin server settings.');
+    throw new AiError(400, 'MetaConsole AI has no API key. Enter a Gemini or Claude key, or add GEMINI_API_KEY (or ANTHROPIC_API_KEY) to backend/src/plugins/ondc/.env and restart the backend.');
   }
   const ask = provider === 'claude' ? askClaude : askGemini;
 

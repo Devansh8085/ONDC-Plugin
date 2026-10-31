@@ -10,20 +10,23 @@ import { markSetupComplete } from '../setupState';
 import { OndcPageHeader } from './OndcPageHeader';
 import { Badge, Card, ErrorNote, Note, Section, Spinner, btn, cn } from './ondcUi';
 import { ONDC_BASE } from './constants';
+import { OndcMappingPage } from './OndcMappingPage';
 
 /*
- * First-run setup for the ONDC plugin, in four steps:
+ * First-run setup for the ONDC plugin, in five steps (everything that needs fixing is fixed here):
  *   1 Environment     the .env block to paste, then a check of what the backend actually has
  *   2 Database        the website's tables against what the plugin's SQL needs
- *   3 MetaConsole AI  only when step 2 fails: MetaConsole AI drafts additive SQL; the admin reviews and applies it
- *   4 Finish
+ *   3 Data mapping    only when step 2 fails: tell the plugin where the site's data lives (no database changes)
+ *   4 MetaConsole AI  or instead: MetaConsole AI drafts additive SQL; the admin reviews and applies it
+ *   5 Finish
  * Nothing changes the database without a click on Apply, and the server re-checks every statement.
  */
 
 const STEPS = [
   { key: 'env', label: 'Environment', hint: 'Credentials in .env', icon: KeyRound },
   { key: 'db', label: 'Database', hint: 'Tables & columns', icon: Database },
-  { key: 'ai', label: 'MetaConsole AI', hint: 'Only if something is off', icon: Sparkles },
+  { key: 'map', label: 'Data mapping', hint: 'Only if your tables differ', icon: Link2 },
+  { key: 'ai', label: 'MetaConsole AI', hint: 'Or change the database', icon: Sparkles },
   { key: 'done', label: 'Finish', icon: Rocket, hint: 'Go to the console' }
 ];
 
@@ -53,7 +56,7 @@ const downloadText = (name, text) => {
 /* ---------- shared bits ---------- */
 
 const Stepper = ({ current, done }) => (
-  <ol className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+  <ol className="grid grid-cols-2 lg:grid-cols-5 gap-3">
     {STEPS.map((s, i) => {
       const Icon = s.icon;
       const isDone = done.includes(s.key);
@@ -311,7 +314,7 @@ function SchemaReport({ schema }) {
   );
 }
 
-function DbStep({ onBack, onNext, onAi, schema, setSchema }) {
+function DbStep({ onBack, onNext, onAi, onMap, schema, setSchema }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
@@ -357,8 +360,8 @@ function DbStep({ onBack, onNext, onAi, schema, setSchema }) {
         {error && <ErrorNote className="mb-4">{error}</ErrorNote>}
         {schema?.connector === 'mapping' && (
           schema.mapping.ok
-            ? <Note tone="ok" icon={CheckCircle2} className="mb-4">Connected through your <Link to={`${ONDC_BASE}/mapping`} className="underline font-semibold">data mapping</Link>: the plugin reads and writes your own tables as they are, so the standard layout below does not apply.</Note>
-            : <Note tone="error" icon={AlertTriangle} className="mb-4">Your <Link to={`${ONDC_BASE}/mapping`} className="underline font-semibold">data mapping</Link> has {schema.mapping.errors.length} error(s).</Note>
+            ? <Note tone="ok" icon={CheckCircle2} className="mb-4">Connected through your <button type="button" onClick={onMap} className="underline font-semibold">data mapping</button>: the plugin reads and writes your own tables as they are, so the standard layout below does not apply.</Note>
+            : <Note tone="error" icon={AlertTriangle} className="mb-4">Your data mapping has {schema.mapping.errors.length} error(s). <button type="button" onClick={onMap} className="underline font-semibold">Fix the mapping</button></Note>
         )}
         {!schema ? <Spinner label="Reading the database structure…" /> : <SchemaReport schema={schema} />}
       </Section>
@@ -391,9 +394,9 @@ function DbStep({ onBack, onNext, onAi, schema, setSchema }) {
                 Tell the plugin where your products, stock and orders live. Your tables and code stay exactly as they are; MetaConsole AI can draft the mapping for you.
               </p>
             </div>
-            <Link to={`${ONDC_BASE}/mapping`} className="o-btn !bg-white !text-[#C20018] hover:!bg-[#FBEAEC] flex-shrink-0">
+            <button type="button" onClick={onMap} className="o-btn !bg-white !text-[#C20018] hover:!bg-[#FBEAEC] flex-shrink-0">
               <Link2 size={16} /> Map my data
-            </Link>
+            </button>
           </div>
         </Card>
       )}
@@ -650,7 +653,24 @@ function AiStep({ onBack, onFixed, setSchema }) {
   );
 }
 
-/* ---------- step 4: finish ---------- */
+/* ---------- step 3: data mapping ---------- */
+
+// The Mapping Studio inside the wizard: the site's tables are read as they are, nothing is altered.
+function MapStep({ onBack, onNext, schema, setSchema }) {
+  return (
+    <div className="space-y-5">
+      <OndcMappingPage onSchema={setSchema} />
+      <Footer>
+        <button type="button" className={btn.secondary} onClick={onBack}>Back</button>
+        <button type="button" className={btn.primary} onClick={onNext} disabled={!schema?.ready}>
+          {schema?.ready ? 'Next: finish' : 'Save a mapping without errors to continue'} <ChevronRight size={15} />
+        </button>
+      </Footer>
+    </div>
+  );
+}
+
+/* ---------- step 5: finish ---------- */
 
 function DoneStep({ onBack, schema }) {
   const navigate = useNavigate();
@@ -712,7 +732,7 @@ export function OndcInstallPage() {
   return (
     <div className="space-y-6">
       <OndcPageHeader title="Setup wizard"
-        subtitle="Connect this website to the ONDC network: credentials, database check, and an AI fix if the structure differs."
+        subtitle="Connect this website to the ONDC network: credentials, database check, and a data mapping or AI fix if the structure differs."
         actions={state?.completed_at ? <Link to={ONDC_BASE} className={btn.secondary}>Open dashboard</Link> : null} />
 
       {state && !state.completed_at && (
@@ -728,8 +748,9 @@ export function OndcInstallPage() {
       {step === 'env' && <EnvStep onNext={() => go('env', 'db')} />}
       {step === 'db' && (
         <DbStep schema={schema} setSchema={setSchema} onBack={() => setStep('env')}
-          onNext={() => go('db', 'done')} onAi={() => go('db', 'ai')} />
+          onNext={() => go('db', 'done')} onAi={() => go('db', 'ai')} onMap={() => go('db', 'map')} />
       )}
+      {step === 'map' && <MapStep schema={schema} setSchema={setSchema} onBack={() => setStep('db')} onNext={() => go('map', 'done')} />}
       {step === 'ai' && <AiStep setSchema={setSchema} onBack={() => setStep('db')} onFixed={() => go('ai', 'done')} />}
       {step === 'done' && <DoneStep schema={schema} onBack={() => setStep('db')} />}
     </div>

@@ -14,10 +14,11 @@
  * auth failure is 401. The synchronous reply keeps the INBOUND action.
  */
 const express = require('express');
-const { settings, isProduction } = require('./config');
+const { settings } = require('./config');
 const ctx = require('./context');
 const registry = require('./registry');
 const transport = require('./transport');
+const gate = require('./gate');
 const { query, now } = require('./db');
 
 const catalogBuilder = require('./catalog');
@@ -63,10 +64,11 @@ const guard = async (req, res) => {
     return null;
   }
 
-  // Local testing only: ?insecure=1 skips signature checks, never in production.
-  const skipSignature = req.query.insecure === '1' && !isProduction();
+  // Local testing only: ?insecure=1 skips signature checks when ONDC_ALLOW_INSECURE is on,
+  // the environment is not production and the caller is this machine (gate.js).
+  const skipSignature = gate.insecureAllowed(req);
   if (skipSignature) {
-    console.warn(`[ondc.protocol] WARNING: signature verification skipped (?insecure=1) for ${inbound.action || 'unknown'}`);
+    console.warn(`[ondc.protocol] WARNING: signature verification skipped (?insecure=1, ONDC_ALLOW_INSECURE on, loopback caller) for ${inbound.action || 'unknown'}`);
   } else {
     const auth = req.get('authorization') || '';
     if (!auth) {
@@ -89,11 +91,28 @@ const guard = async (req, res) => {
     }
   }
 
+  // The signer must be the buyer app the context names — never this node itself.
+  const who = gate.identityProblem(req, inbound);
+  if (who) {
+    authFailure(res, inbound, who);
+    return null;
+  }
+
   const problem = ctx.validateContext(inbound);
   if (problem) {
     const [code, message, path] = problem;
     await transport.record(inbound, inbound.action || '', 'NACK', { payload: body, errorCode: code, errorMessage: message });
     res.status(200).json(ctx.nack(inbound, code, message, 'CONTEXT-ERROR', path));
+    return null;
+  }
+
+  // The context must ask for THIS endpoint, with a public callback address that is not us
+  // (stops callback loops and requests that would make us POST to internal addresses).
+  const mismatch = gate.contextProblem(req, inbound);
+  if (mismatch) {
+    const [message, path] = mismatch;
+    await transport.record(inbound, inbound.action || '', 'NACK', { payload: body, errorCode: '20000', errorMessage: message });
+    res.status(200).json(ctx.nack(inbound, '20000', message, 'CONTEXT-ERROR', path));
     return null;
   }
 
@@ -130,6 +149,20 @@ const handle = (fn) => async (req, res) => {
  * (intent.tags[catalog_inc]): "start" gets the full catalogue then periodic
  * deltas, "stop" gets silence, a start_time/end_time window gets only changes.
  */
+/**
+ * The invoice the on_status / on_cancel / on_update "documents" block links to
+ * (${BPP_BASE_URI}/orders/:id/invoice). Public like MP Heritage's: buyer apps and
+ * the network fetch it without logging in to our console. Known ONDC order ids only.
+ */
+router.get('/orders/:orderId/invoice', async (req, res) => {
+  try {
+    // eslint-disable-next-line global-require
+    await require('./adminController').invoice(req, res);
+  } catch (err) {
+    if (!res.headersSent) res.status(err.status || 500).json({ message: err.status ? err.message : 'Invoice unavailable' });
+  }
+});
+
 router.post('/search', handle(async (req, res) => {
   const g = await guard(req, res);
   if (!g) return;
@@ -149,11 +182,12 @@ router.post('/search', handle(async (req, res) => {
     const catalog = await catalogBuilder.buildCatalog({ domain: inbound.domain });
     const window = incremental.catalogIncWindow(intent);
     const sent = window ? incremental.changedBetween(catalog, window[0], window[1]) : catalog;
+    // Opened BEFORE the callback (which can take seconds), with this catalogue as the
+    // baseline: a "stop" arriving meanwhile then finds the session instead of leaving
+    // an orphan that keeps pushing deltas.
+    if (mode === 'start') incremental.start({ ...inbound }, catalog);
     const payload = { context: ctx.buildContext(inbound, 'on_search'), message: { catalog: sent } };
     await transport.postCallback(inbound.bap_uri, 'on_search', payload, { 'X-ONDC-Search-Response': window ? 'inc' : 'full' });
-    // Opened with the catalogue above as the baseline, so the first delta
-    // reports changes against what the buyer app actually received.
-    if (mode === 'start') incremental.start({ ...inbound }, catalog);
   });
 }));
 

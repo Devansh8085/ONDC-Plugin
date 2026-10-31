@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link2, Play, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Link2, Play, Sparkles, Trash2 } from 'lucide-react';
 import { ondcMappingApi, ondcErrorMessage } from '../api';
 import { Badge, ErrorNote, Note, Section, Spinner, btn, cn } from './ondcUi';
 
 /*
- * Data mapping: how the plugin reads this website's own tables (ondc.mapping.json). Without a
+ * Data mapping: how the plugin reads this website's own tables (ondc.mapping.json), shown as a step of
+ * the Setup wizard (there is no separate menu entry). Without a
  * mapping it reads the standard layout directly ("native"). The same service backs the setup
  * wizard's Mapping Studio; here an admin edits the JSON with live checks, a preview of real
  * products as ONDC items, and an order dry run that is always rolled back.
@@ -19,7 +20,7 @@ const parse = (text) => {
   try { return [JSON.parse(text), '']; } catch (err) { return [null, err.message]; }
 };
 
-export function OndcMappingPage() {
+export function OndcMappingPage({ onSchema } = {}) {
   const [state, setState] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [text, setText] = useState('');
@@ -31,6 +32,11 @@ export function OndcMappingPage() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [dirty, setDirty] = useState(false);
+  // the editor only opens for a saved mapping or when the admin starts one: a site on the
+  // standard layout needs none, and an unedited example would only show errors
+  const [editing, setEditing] = useState(false);
+  const [provider, setProvider] = useState('gemini');
+  const [apiKey, setApiKey] = useState('');
   const seq = useRef(0);
 
   const load = useCallback(async () => {
@@ -38,8 +44,9 @@ export function OndcMappingPage() {
     try {
       const s = await ondcMappingApi.state();
       setState(s);
-      setText(JSON.stringify(s.mapping || s.example, null, 2));
-      setDirty(!s.mapping);
+      setText(s.mapping ? JSON.stringify(s.mapping, null, 2) : '');
+      setEditing(Boolean(s.mapping));
+      setDirty(false);
     } catch (err) {
       setLoadError(ondcErrorMessage(err, 'Could not read the data mapping.'));
     }
@@ -50,7 +57,7 @@ export function OndcMappingPage() {
 
   // validate (and preview when clean) shortly after the last edit; stale answers are dropped
   useEffect(() => {
-    if (!state || !mapping) return undefined;
+    if (!state || !editing || !mapping) return undefined;
     const id = ++seq.current;
     const t = setTimeout(async () => {
       try {
@@ -65,7 +72,7 @@ export function OndcMappingPage() {
     }, 700);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, state]);
+  }, [text, state, editing]);
 
   const act = async (name, fn) => {
     setBusy(name);
@@ -76,22 +83,37 @@ export function OndcMappingPage() {
   const edit = (value) => { setText(value); setDirty(true); setDry(null); };
 
   const runDraft = () => act('draft', async () => {
-    const d = await ondcMappingApi.draft({ notes });
+    const d = await ondcMappingApi.draft({ notes, ...(apiKey ? { provider, api_key: apiKey } : {}) });
     setDraft(d);
     edit(JSON.stringify(d.mapping, null, 2));
+    setEditing(true);
   });
+  const startFromExample = () => {
+    edit(JSON.stringify(state.example, null, 2));
+    setEditing(true);
+  };
+  const closeEditor = () => {
+    setEditing(false);
+    setText('');
+    setCheck(null);
+    setPreview(null);
+    setDraft(null);
+    setDirty(false);
+  };
   const save = () => act('save', async () => {
     const r = await ondcMappingApi.save(mapping);
     if (!r.saved) { setCheck(r.validation); throw new Error('The mapping still has errors.'); }
     setState((s) => ({ ...s, saved: true, active: r.active, mapping }));
     setDirty(false);
+    if (r.schema) onSchema?.(r.schema);
   });
   const remove = () => {
     if (!window.confirm('Remove the data mapping?\n\nThe plugin goes back to reading the standard table layout. If your tables differ, ONDC stops working until a mapping is saved again.')) return;
     act('remove', async () => {
       const r = await ondcMappingApi.remove();
       setState((s) => ({ ...s, saved: false, active: r.active, mapping: null }));
-      setDirty(true);
+      closeEditor();
+      if (r.schema) onSchema?.(r.schema);
     });
   };
 
@@ -113,12 +135,35 @@ export function OndcMappingPage() {
         )}
       >
         {state.invalid_file && <ErrorNote className="mb-3">The saved ondc.mapping.json could not be read: {state.invalid_file}</ErrorNote>}
-        {!state.saved && <Note className="mb-3">No mapping is saved: the plugin reads the standard tables directly. The editor starts from an example for another shop; adapt it, or let MetaConsole AI draft one from your tables.</Note>}
+        {!state.saved && (state.native?.ready ? (
+          <Note tone="ok" icon={CheckCircle2} className="mb-3">
+            <b>No mapping needed.</b> Your database already matches the standard layout, so the plugin reads your tables directly.
+            Create a mapping only if your products or orders live in differently named tables.
+          </Note>
+        ) : (
+          <Note tone="warn" icon={AlertTriangle} className="mb-3">
+            <b>Your tables differ from the standard layout</b>{state.native?.blocking ? ` (${state.native.blocking} table(s) do not match)` : ''}.
+            Create a mapping so the plugin can read them as they are: let MetaConsole AI draft it, or start from the example.
+          </Note>
+        ))}
+        {!state.ai?.configured && (
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <select className="o-inp sm w-auto" value={provider} onChange={(e) => setProvider(e.target.value)}>
+              <option value="gemini">Gemini</option>
+              <option value="claude">Claude</option>
+            </select>
+            <input className="o-inp sm flex-1 min-w-[220px] font-mono" type="password" autoComplete="off" value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)} placeholder={provider === 'gemini' ? 'Gemini API key (AIza…)' : 'Claude API key (sk-ant-…)'} />
+            <span className="text-[11.5px] text-[#A8957F] w-full">Used for this draft only. To keep it, add {provider === 'gemini' ? 'GEMINI_API_KEY' : 'ANTHROPIC_API_KEY'} to backend/src/plugins/ondc/.env.</span>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <input className="o-inp sm flex-1 min-w-[220px]" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes for the AI, e.g. prices are in paise; orders go in tbl_orders" />
-          <button type="button" className={btn.gold} onClick={runDraft} disabled={Boolean(busy)}>
+          <button type="button" className={btn.gold} onClick={runDraft} disabled={Boolean(busy) || (!state.ai?.configured && apiKey.trim().length < 10)}>
             {busy === 'draft' ? <Spinner label="MetaConsole AI is reading your structure…" /> : <><Sparkles className="w-4 h-4" /> Draft with MetaConsole AI</>}
           </button>
+          {!editing && <button type="button" className={btn.secondary} onClick={startFromExample} disabled={Boolean(busy)}>Start from the example</button>}
+          {editing && !state.saved && <button type="button" className={btn.secondary} onClick={closeEditor} disabled={Boolean(busy)}>Discard</button>}
         </div>
         {draft && (
           <Note tone={draft.validation.ok ? 'ok' : 'warn'} className="mt-3">
@@ -129,6 +174,7 @@ export function OndcMappingPage() {
         {error && <ErrorNote className="mt-3">{error}</ErrorNote>}
       </Section>
 
+      {editing && (
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(320px,1fr)] items-start">
         <Section
           title="ondc.mapping.json"
@@ -240,6 +286,7 @@ export function OndcMappingPage() {
           </Section>
         </div>
       </div>
+      )}
     </div>
   );
 }

@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
-import { Database, ShieldAlert, Trash2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Database, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
 import { useOndcMaintenanceTables, useOndcStatus, useTruncateOndcTables, usePurgeOndcLogs, ondcErrorMessage } from '../api';
 import { ErrorNote, NodeIdentityGrid, Note, Section, Spinner, cn, smallInput, btn } from './ondcUi';
+import { useOndcSetup } from '../setupState';
+import { ONDC_BASE } from './constants';
 
 /*
  * Node profile plus the storage maintenance utility.
@@ -45,9 +48,20 @@ export function OndcSettingsPage() {
   };
 
   const node = status.data?.node;
+  const setup = useOndcSetup();
 
   return (
     <div className="space-y-5">
+      {setup.canSetup && (
+        <Section
+          title="Setup wizard"
+          bodyClassName="hidden"
+          icon={RotateCcw}
+          subtitle="Re-check credentials and the database, or change how the plugin reads your tables (data mapping). The console stays open while you do."
+          actions={<Link to={`${ONDC_BASE}/install`} className={btn.primary}><RotateCcw size={14} /> Run setup again</Link>}
+        />
+      )}
+
       <Section
         title="Node profile"
         subtitle={<>Read from the server environment. Change these in the server&apos;s <code className="bg-[#F4EEE4] px-1 rounded">.env</code> and restart the backend — they are the identity the registry knows, so they are deliberately not editable from a browser.</>}
@@ -62,7 +76,8 @@ export function OndcSettingsPage() {
         icon={Database}
         subtitle={<>The gateway broadcasts <code className="bg-[#F4EEE4] px-1 rounded">/search</code> continuously whether or not anyone is buying, and every call stores a full JSON body. Clearing the log is routine housekeeping — a full database disk takes the whole site down, not only ONDC.</>}
       >
-        {/* Age-based purge of the protocol log only */}
+        {/* Age-based purge of the protocol log only (the endpoint is admin-only) */}
+        {setup.canSetup && (
         <div className="rounded-xl border border-[#5A4430]/10 bg-[#FBF8F2]/60 p-4 mb-4">
           <p className="text-[13px] font-semibold text-[#352414]">Purge old protocol log</p>
           <p className="text-[11px] text-[#6B5440]/70 mt-0.5">Removes transactions and their stored payloads older than the age below. Business records stay.</p>
@@ -81,6 +96,7 @@ export function OndcSettingsPage() {
             </Note>
           )}
         </div>
+        )}
 
         {tables.isLoading && <Spinner />}
         {tables.isError && <ErrorNote>Could not read table sizes.</ErrorNote>}
