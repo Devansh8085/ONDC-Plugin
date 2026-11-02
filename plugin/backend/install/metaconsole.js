@@ -409,4 +409,77 @@ const draftMapping = async ({ provider, apiKey, model, notes, tables, spec, exam
   throw new AiError(502, 'MetaConsole AI could not produce a mapping. Try again, or add notes about your tables.');
 };
 
-module.exports = { propose, draftMapping, listModels, getAiConfig, getAiStatus, AiError, DEFAULT_MODELS };
+/* ───────────────────────── catalogue data fixes ───────────────────────── */
+
+const CATALOG_FIX_SCHEMA = {
+  type: 'object',
+  properties: {
+    summary: { type: 'string', description: 'One or two sentences on what was filled in.' },
+    categories: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          key: { type: 'string', description: 'The group key exactly as given.' },
+          ondc_category: { type: 'string', description: 'One name copied exactly from that group\'s allowed list.' },
+          level: { type: 'string', enum: ['high', 'medium', 'low'] },
+          reason: { type: 'string' }
+        },
+        required: ['key', 'ondc_category', 'level', 'reason'],
+        additionalProperties: false
+      }
+    },
+    products: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          product_id: { type: 'string' },
+          length_cm: { type: 'number' },
+          width_cm: { type: 'number' },
+          height_cm: { type: 'number' },
+          weight_g: { type: 'number' },
+          level: { type: 'string', enum: ['high', 'medium', 'low'] },
+          reason: { type: 'string' }
+        },
+        required: ['product_id', 'length_cm', 'width_cm', 'height_cm', 'weight_g', 'level', 'reason'],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ['summary', 'categories', 'products'],
+  additionalProperties: false
+};
+
+const CATALOG_FIX_SYSTEM = `You are MetaConsole AI, the setup assistant of an ONDC seller plugin.
+Some products cannot be published on ONDC because data is missing. Fill the gaps from public catalogue
+information only (titles, category names, variant names, material); you never see customers, orders or prices.
+- Category groups: for each group pick the ONE ONDC category from that group's allowed list that best describes
+  the shop category and its sample products. Copy the name exactly; never invent one.
+- Products: estimate the SHIPPING PACKAGE (folded and boxed as a courier would carry it), in centimetres, and the
+  packed weight in grams, from the product type, size and material. Be realistic for Indian handloom and textile
+  goods (a folded saree is about 35x28x5 cm and 600-900 g; a cushion cover 45x45x2 cm and 150 g; a bedsheet set
+  40x30x8 cm and 1500 g; a lehenga set 45x35x12 cm and 2500 g).
+- Mark each answer high, medium or low confidence, with a one-line reason. Return JSON matching the schema.`;
+
+/**
+ * Draft fixes for product data that holds items back from ONDC: an ONDC category per shop-category group
+ * (from the allowed list only) and package dimensions + weight per product. Nothing is saved here; the
+ * caller validates every value and the admin applies what they accept.
+ */
+const draftCatalogFix = async ({ provider, apiKey, model, groups, products } = {}) => {
+  const prompt = [
+    'CATEGORY GROUPS (key, domain, shop category, sample products, allowed ONDC categories for that domain):',
+    JSON.stringify(groups),
+    '', 'PRODUCTS NEEDING A PACKAGE SIZE AND WEIGHT (product_id, title, category, variants, material):',
+    JSON.stringify(products)
+  ].join('\n');
+  const answer = await askJson({ provider, apiKey, model, system: CATALOG_FIX_SYSTEM, schema: CATALOG_FIX_SCHEMA, prompt });
+  return {
+    summary: String(answer.summary || ''),
+    categories: Array.isArray(answer.categories) ? answer.categories : [],
+    products: Array.isArray(answer.products) ? answer.products : []
+  };
+};
+
+module.exports = { propose, draftMapping, draftCatalogFix, listModels, getAiConfig, getAiStatus, AiError, DEFAULT_MODELS };

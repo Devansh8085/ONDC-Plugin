@@ -1,8 +1,10 @@
-import React from 'react';
-import { Activity, AlertTriangle, CheckCircle2, PackagePlus, RefreshCw } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Activity, AlertTriangle, CheckCircle2, PackagePlus, RefreshCw, Sparkles } from 'lucide-react';
 import { useOndcBridge, ondcErrorMessage } from '../api';
 import { OndcPageHeader } from './OndcPageHeader';
 import { OndcBridgeMap } from './OndcBridgeMap';
+import { OndcAiPanel } from './OndcAiPanel';
+import { useOndcSetup } from '../setupState';
 import { ErrorNote, Section, Spinner, btn, cn } from './ondcUi';
 
 /*
@@ -38,12 +40,21 @@ export function OndcHealthPage() {
   const bridge = useOndcBridge();
   const b = bridge.data;
   const s = b?.story;
+  // MetaConsole AI lives on this page (admins only): "Fix with MetaConsole AI" opens the right tab
+  const setup = useOndcSetup();
+  const [aiTab, setAiTab] = useState('catalog');
+  const aiRef = useRef(null);
+  const openAi = (tab) => {
+    setAiTab(tab);
+    setTimeout(() => aiRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+  const productGaps = s ? s.missing.some((m) => m.label === 'Product data needed for ONDC') : false;
 
   return (
     <div className="space-y-5">
       <OndcPageHeader
         title="Switch"
-        subtitle="How the MetaConsole Switch connects your website to ONDC: what your site had, what was added, what is missing, and what the switch is doing."
+        subtitle="How the MetaConsole Switch connects your website to ONDC — what your site had, what was added, what is missing and what the switch is doing — and MetaConsole AI to fix what is missing."
         actions={(
           <button type="button" className={btn.secondary} onClick={bridge.refetch} disabled={bridge.isFetching}>
             <RefreshCw size={14} className={bridge.isFetching ? 'animate-spin' : ''} /> {bridge.isFetching ? 'Reading…' : 'Refresh'}
@@ -88,11 +99,26 @@ export function OndcHealthPage() {
                 subtitle={s.missing.length ? 'Not broken, but these limit what reaches ONDC.' : 'Nothing: your website gives the switch everything it needs.'}
               >
                 {s.missing.length
-                  ? s.missing.map((m) => <Group key={m.label} title={m.label} detail={m.detail} items={m.items} tone={m.tone || 'warn'} />)
+                  ? s.missing.map((m) => (
+                    <div key={m.label}>
+                      <Group title={m.label} detail={m.detail} items={m.items} tone={m.tone || 'warn'} />
+                      {setup.canSetup && (
+                        <button type="button" className={cn(btn.gold, 'mb-3')} onClick={() => openAi(m.label === 'Product data needed for ONDC' ? 'catalog' : 'mapping')}>
+                          <Sparkles size={14} /> Fix with MetaConsole AI
+                        </button>
+                      )}
+                    </div>
+                  ))
                   : <p className="text-[13px] text-[#15803D] font-semibold">Everything the switch needs is in place.</p>}
               </Section>
             </div>
           </div>
+
+          {setup.canSetup && (
+            <div ref={aiRef} className="scroll-mt-4">
+              <OndcAiPanel tab={aiTab} onTab={setAiTab} onFixed={bridge.refetch} missing={productGaps} />
+            </div>
+          )}
 
           <Section title="What the switch is doing in your website" icon={Activity} subtitle="Right now, with live numbers from your tables.">
             <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">

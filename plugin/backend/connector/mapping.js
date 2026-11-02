@@ -550,6 +550,19 @@ const create = (mapping, { pool = defaultPool } = {}) => {
 
   const setProductOndcEnabled = (id, enabled) => upsertEnabled(id, enabled);
 
+  /** Merge ONDC attribute overrides into the plugin's own ondc_product_settings row (never the site's tables). */
+  const setProductOndcMetadata = async (id, patch) => {
+    const [[row]] = await pool.query('SELECT ondc_metadata FROM ondc_product_settings WHERE product_key = ?', [String(id)]);
+    let current = {};
+    try { current = row && row.ondc_metadata ? JSON.parse(row.ondc_metadata) : {}; } catch { current = {}; }
+    await pool.query(
+      `INSERT INTO ondc_product_settings (product_key, ondc_metadata) VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE ondc_metadata = VALUES(ondc_metadata)`,
+      [String(id), JSON.stringify({ ...current, ...patch })],
+    );
+    return true;
+  };
+
   const setProductsOndcEnabled = async (ids, enabled, domains) => {
     const products = (await productsByKeys(ids)).filter((p) => !p.ondc_domain || domains.includes(p.ondc_domain));
     for (const p of products) await upsertEnabled(p.id, enabled);
@@ -581,6 +594,7 @@ const create = (mapping, { pool = defaultPool } = {}) => {
     productDomain,
     setProductOndcEnabled,
     setProductsOndcEnabled,
+    setProductOndcMetadata,
     // for validate.js / previews
     variantRows,
     productRows,

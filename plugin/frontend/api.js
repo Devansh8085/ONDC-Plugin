@@ -84,6 +84,11 @@ export const ondcInstallApi = {
   env: () => get('/install/env'),
   template: (generateKeys = false) => post('/install/env/template', { generate_keys: generateKeys }),
   schema: () => get('/install/schema'),
+  /** How many products can reach ONDC, and why the rest are held back (product data, never blocks setup) */
+  catalog: () => get('/install/catalog'),
+  /** MetaConsole Switch: analyse the website (MetaConsole AI can take minutes), then connect it part by part */
+  switchAnalyse: (body = {}) => api.post(`${BASE}/install/switch/analyse`, body, { timeout: AI_TIMEOUT }).then(unwrap),
+  switchConnect: (body) => post('/install/switch/connect', body),
   migrate: () => post('/install/migrate'),
   /** AI status check from the plugin .env */
   aiStatus: () => get('/install/ai/status'),
@@ -114,6 +119,9 @@ export const ondcAdminApi = {
   status: () => get('/status'),
   health: () => get('/health'),
   bridge: () => get('/health/bridge'),
+  // MetaConsole AI: fixes for product data that holds items back (admin only; the draft can take minutes)
+  catalogFixDraft: (body = {}) => api.post(`${BASE}/health/catalog-fix/draft`, body, { timeout: AI_TIMEOUT }).then(unwrap),
+  catalogFixApply: (body) => post('/health/catalog-fix/apply', body),
   stats: () => get('/stats'),
   catalog: (only = 'all') => get(`/catalog?only=${enc(only)}`),
   toggleProduct: ({ productId, enabled }) => patch(`/catalog/${enc(productId)}`, { ondc_enabled: enabled }),

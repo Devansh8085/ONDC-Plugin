@@ -212,6 +212,9 @@ for (const [domain, labels] of [['ONDC:RET12', RET12_CATEGORIES], ['ONDC:RET16',
   CATEGORY_INDEX[domain] = index;
 }
 
+/** Every ONDC category name of a domain (what an override or a MetaConsole AI fix may pick from). */
+const categoryLabels = (domain) => [...new Set(Object.values(CATEGORY_INDEX[domain] || {}))].sort();
+
 /** The enumeration name for `value` in `domain`, or '' when it is not one. */
 const resolveCategory = (value, domain) => (CATEGORY_INDEX[domain] || {})[normKey(value)] || '';
 
@@ -275,7 +278,9 @@ const returnWindowIso = (product) => {
 /** Product weight in grams: the packed weight, then the bare weight, then the first variant's. */
 const weightGrams = (product) => {
   const first = activeVariants(product)[0] || (product.variants || [])[0];
-  return num(product.package_weight) || num(product.product_weight) || num(first && first.weight_in_grams);
+  // the product's own data first; the ONDC override (e.g. a MetaConsole AI fix) only fills a gap
+  return num(product.package_weight) || num(product.product_weight) || num(first && first.weight_in_grams)
+    || num(meta(product).package_weight_g);
 };
 
 /** [l, w, h] in cm, from the package, the product, or the first variant's "LxWxH". */
@@ -284,7 +289,11 @@ const dimensionsCm = (product) => {
   for (const dims of [pick('package'), pick('product')]) if (dims.every(Boolean)) return dims;
   const first = activeVariants(product)[0];
   const parsed = String((first && first.dimensions_cm) || '').split(/[x×*,\s]+/i).map(num).filter(Boolean);
-  return parsed.length >= 3 ? parsed.slice(0, 3) : [null, null, null];
+  if (parsed.length >= 3) return parsed.slice(0, 3);
+  // the ONDC override (e.g. a MetaConsole AI fix) only fills a gap
+  const saved = meta(product).package_dimensions_cm;
+  const override = (Array.isArray(saved) ? saved : []).slice(0, 3).map(num);
+  return override.length === 3 && override.every(Boolean) ? override : [null, null, null];
 };
 
 /**
@@ -881,5 +890,6 @@ module.exports = {
   ondcItemFields,
   ondcCategoryLabel,
   resolveCategory,
+  categoryLabels,
   buildCatalog,
 };

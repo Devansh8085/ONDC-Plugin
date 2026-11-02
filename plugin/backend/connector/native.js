@@ -335,6 +335,18 @@ const variantSummaryBySku = (sku) => one(
 /** { id, ondc_domain } of a product, or null. */
 const productDomain = (id) => one('SELECT id, ondc_domain FROM products WHERE id = ?', [id]);
 
+/**
+ * Merge ONDC attribute overrides into a product's ondc_metadata (the plugin's own column):
+ * keys in `patch` are set, everything already saved is kept. Used by MetaConsole AI fixes.
+ */
+const setProductOndcMetadata = async (id, patch) => {
+  const row = await one('SELECT ondc_metadata FROM products WHERE id = ?', [id]);
+  if (!row) return false;
+  const current = json(row.ondc_metadata, {}) || {};
+  await query('UPDATE products SET ondc_metadata = ? WHERE id = ?', [JSON.stringify({ ...(typeof current === 'object' ? current : {}), ...patch }), id]);
+  return true;
+};
+
 const setProductOndcEnabled = (id, enabled) => query('UPDATE products SET ondc_enabled = ? WHERE id = ?', [enabled ? 1 : 0, id]);
 
 /** Resolves the number of matched products. */
@@ -369,5 +381,6 @@ module.exports = {
   variantSummaryBySku,
   productDomain,
   setProductOndcEnabled,
+  setProductOndcMetadata,
   setProductsOndcEnabled,
 };

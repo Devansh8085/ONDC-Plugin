@@ -467,6 +467,8 @@ const API = {
     return { BPP_SIGN_PRIV_KEY: k.signingPrivateKey, BPP_SIGN_PUB_KEY: k.signingPublicKey, BPP_ENC_PRIV_KEY: k.encryptionPrivateKey, BPP_ENC_PUB_KEY: k.encryptionPublicKey };
   },
   'GET /api/schema': async () => publicSchema(await plugin('install/checks.js').checkSchema()),
+  // product data (not structure): how much of the catalogue can reach ONDC; shown on Finish, never blocks it
+  'GET /api/catalog': async () => plugin('adminController.js').catalogReadiness(),
   'POST /api/migrate': async () => {
     const applied = await runMigrations();
     return { applied, schema: publicSchema(await plugin('install/checks.js').checkSchema()) };
@@ -493,6 +495,22 @@ const API = {
     } catch (err) {
       throw Object.assign(new Error(err.message), { status: err.status || 502 });
     }
+  },
+  // MetaConsole Switch (install/switchConnect.js): analyse the site, then connect it part by part
+  'POST /api/switch/analyse': async (b) => {
+    if (b.save_key && b.api_key) {
+      saveEnv({ METACONSOLE_AI_PROVIDER: b.provider, [b.provider === 'claude' ? 'ANTHROPIC_API_KEY' : 'GEMINI_API_KEY']: b.api_key, ...(b.model ? { METACONSOLE_AI_MODEL: b.model } : {}) });
+    }
+    await runMigrations(); // the Switch's own tables, needed to read the catalogue through it
+    try {
+      return await plugin('install/switchConnect.js').analyse({ provider: b.provider, apiKey: b.api_key, model: b.model });
+    } catch (err) {
+      throw Object.assign(new Error(err.message), { status: err.status || 502 });
+    }
+  },
+  'POST /api/switch/connect': async (b) => {
+    if (b.step === 'tables') return { applied: await runMigrations() };
+    return plugin('install/switchConnect.js').connect(b.step, b);
   },
   // Data mapping: connect a site whose tables differ, without changing them (install/mapping.js)
   'GET /api/mapping': async () => {

@@ -41,6 +41,9 @@ router.use(async (req, res, next) => {
 // Health check: is the installed plugin working, and what is left to do
 router.get('/health', w(c.health));
 router.get('/health/bridge', w(c.bridge));
+// MetaConsole AI: draft and apply fixes for product data that holds items back (admin only)
+router.post('/health/catalog-fix/draft', w(c.catalogFixDraft));
+router.post('/health/catalog-fix/apply', w(c.catalogFixApply));
 
 router.get('/catalog', w(c.catalog));
 router.post('/catalog/bulk-toggle', w(c.bulkToggle));

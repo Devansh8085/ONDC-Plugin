@@ -56,8 +56,7 @@
     { key: 'install', label: 'Install', sub: 'Plugin into your project', icon: 'box' },
     { key: 'env', label: 'Credentials', sub: 'Keys & seller details', icon: 'key' },
     { key: 'db', label: 'Database', sub: 'Tables & columns', icon: 'db' },
-    { key: 'map', label: 'Data mapping', sub: 'Connect your tables as they are', icon: 'link' },
-    { key: 'ai', label: 'MetaConsole AI', sub: 'Or change the database instead', icon: 'spark' },
+    { key: 'switch', label: 'MetaConsole Switch', sub: 'Connect your data with MetaConsole AI', icon: 'spark' },
     { key: 'finish', label: 'Finish', sub: 'Go to your admin', icon: 'flag' }
   ];
   const S = {
@@ -67,7 +66,9 @@
     finish: null,
     // data mapping
     map: null, mapping: null, mapTab: 'products', mapJson: false, mapJsonText: '', mapJsonError: '', mapCheck: null, mapPreview: null,
-    mapDraft: null, mapDry: null, mapNotes: '', mapDirty: false, mapRaw: {}
+    mapDraft: null, mapDry: null, mapNotes: '', mapDirty: false, mapRaw: {},
+    // MetaConsole Switch: analysis, mode (switch | database), sub-view (main | studio), live connect run
+    sw: null, swMode: 'switch', swView: 'main', swPhase: 0, swRun: null
   };
   const set = (patch) => { Object.assign(S, patch); render(); };
   const go = (step) => { S.error = ''; S.step = step; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); onEnter(step); };
@@ -84,11 +85,13 @@
     const at = STEPS.findIndex((s) => s.key === S.step);
     const allDone = Boolean(S.closing);
     $('#steps').innerHTML = STEPS.map((s, i) => {
-      const skipped = i < at && S.schema?.ready && ((s.key === 'ai' && !S.plan) || (s.key === 'map' && S.schema.connector !== 'mapping'));
+      const skipped = false; // every step runs; the Switch says itself when there is nothing to convert
       const done = allDone || (i < at && !skipped);
       const cls = !allDone && i === at ? 'on' : done ? 'done' : skipped ? 'skip' : '';
       const mark = done ? icon('check') : skipped ? '–' : i + 1;
-      return `<li class="${cls}"><span class="n">${mark}</span><span><b>${esc(s.label)}</b><small>${esc(skipped ? 'Not needed' : s.sub)}</small></span></li>`;
+      // a step already passed (done or not needed) can be opened again; later steps stay locked
+      const open = !allDone && i < at && s.key !== 'welcome';
+      return `<li class="${cls}${open ? ' open' : ''}"${open ? ` data-act="go" data-to="${s.key}" role="button" tabindex="0" title="${esc(skipped ? `Open ${s.label} anyway` : `Back to ${s.label}`)}"` : ''}><span class="n">${mark}</span><span><b>${esc(s.label)}</b><small>${esc(skipped ? 'Not needed · open anyway' : s.sub)}</small></span></li>`;
     }).join('');
     if (S.detect?.package?.version) $('#brand-version').textContent = `Setup wizard · v${S.detect.package.version}`;
   };
@@ -245,27 +248,23 @@
       ${s.plugin.ok ? '' : `<div class="alert warn" style="align-items:center"><span style="flex:1">The plugin’s own tables are missing: ${esc([...s.plugin.missing_tables, ...s.plugin.missing_columns].join(', '))}.</span><button class="btn btn-dark btn-sm" data-act="migrate">${spinner('migrate', 'Creating…') || 'Create plugin tables'}</button></div>`}
       ${s.connector === 'mapping' ? (s.mapping.ok
         ? `<div class="alert ok"><b>Connected through your data mapping.</b>&nbsp;The plugin reads and writes your own tables as they are${s.mapping.warnings.length ? ` (${s.mapping.warnings.length} note(s))` : ''}.</div>`
-        : `<div class="alert bad"><b>Your data mapping has ${s.mapping.errors.length} error(s).</b>&nbsp;Open Data mapping to fix them.</div>`) : ''}
-      ${s.totals.blocking && s.connector !== 'mapping' ? `<div class="cta"><span class="ico">${icon('link')}</span><div style="flex:1;min-width:240px"><p class="eyebrow" style="color:var(--gold)">Your structure is different — that is fine</p><h3>Map your data (recommended)</h3><p>Tell the plugin where your products, stock and orders live. Your tables and code stay exactly as they are. MetaConsole AI can draft the mapping for you.</p></div><button class="btn btn-p btn-lg" data-act="go" data-to="map">Map my data</button></div>
-        <div class="alert warn" style="align-items:center"><span style="flex:1">Prefer to change the database so it matches the plugin's own layout? MetaConsole AI drafts additive SQL for you to approve.</span><button class="btn btn-g btn-sm" data-act="go" data-to="ai">Change my database</button></div>`
-        : s.ready && s.connector !== 'mapping' ? '<div class="alert ok"><b>Your database matches.</b>&nbsp;Nothing to fix.</div>' : ''}`}
+        : `<div class="alert bad"><b>Your data mapping has ${s.mapping.errors.length} error(s).</b>&nbsp;The MetaConsole Switch step fixes it.</div>`) : ''}`}
       ${s ? errorBox() : ''}
       <div class="actions">
         <button class="btn btn-g" data-act="go" data-to="env">Back</button>
         <div class="right">
           <button class="btn btn-g" data-act="check-db">${spinner('db', 'Checking…') || 'Check again'}</button>
-          ${s?.connector === 'mapping' ? `<button class="btn btn-g" data-act="go" data-to="map">Edit mapping</button>` : ''}
-          <button class="btn btn-p" data-act="go" data-to="finish" ${s?.ready ? '' : 'disabled'}>Next: finish ${icon('chev')}</button>
+          <button class="btn btn-p" data-act="go" data-to="switch" ${s ? '' : 'disabled'}>Next: MetaConsole Switch ${icon('chev')}</button>
         </div>
       </div>`;
   };
 
-  const viewAi = () => {
+  const viewAi = (embedded = false) => {
     const a = S.ai;
     const p = S.plan;
     const allowed = p ? p.statements.filter((x) => x.allowed) : [];
     const chosen = allowed.filter((x) => S.picked.has(x.id));
-    return `${head('Step 6', 'MetaConsole AI', 'Drafts the SQL that makes your database fit the plugin. It may only add columns, indexes, tables and views — anything else is refused. Take a database backup before applying.')}
+    return `${embedded ? '<p class="hint" style="margin:-4px 0 0">MetaConsole AI drafts the SQL that makes your database fit the plugin. It may only add columns, indexes, tables and views — anything else is refused. Take a database backup before applying.</p>' : head('Step 5', 'MetaConsole AI', 'Drafts the SQL that makes your database fit the plugin.')}
       <section class="card"><div class="card-b" style="display:grid;gap:16px">
         <div class="choices">
           ${['gemini', 'claude'].map((k) => `<button class="choice ${S.provider === k ? 'on' : ''}" data-act="provider" data-p="${k}"><b>${k === 'gemini' ? 'Gemini' : 'Claude'}</b><small>by ${k === 'gemini' ? 'Google' : 'Anthropic'}${a?.defaults ? ` · ${esc(a.defaults[k])}` : ''}</small></button>`).join('')}
@@ -298,8 +297,8 @@
       <section class="card"><div class="card-h"><div><h2>Or paste SQL yourself</h2><p>Checked against the same rules before it can run.</p></div></div><div class="card-b">
         <textarea class="inp mono" data-ai="manualSql" placeholder="ALTER TABLE products ADD COLUMN ondc_domain VARCHAR(20) NULL;">${esc(S.manualSql)}</textarea>
         <div style="margin-top:10px"><button class="btn btn-g btn-sm" data-act="check-sql">Check & add to the list</button></div></div></section>
-      <div class="actions"><button class="btn btn-g" data-act="go" data-to="db">Back to database</button>
-        <div class="right"><button class="btn btn-p" data-act="go" data-to="finish" ${S.schema?.ready ? '' : 'disabled'}>Next: finish ${icon('chev')}</button></div></div>`;
+      ${embedded ? '' : `<div class="actions"><button class="btn btn-g" data-act="go" data-to="db">Back to database</button>
+        <div class="right"><button class="btn btn-p" data-act="go" data-to="finish" ${S.schema?.ready ? '' : 'disabled'}>Next: finish ${icon('chev')}</button></div></div>`}`;
   };
 
   /* ---------- data mapping (Mapping Studio) ---------- */
@@ -436,13 +435,13 @@
       <details class="more"><summary>Raw ONDC JSON</summary><pre class="code">${esc(JSON.stringify(p.items.slice(0, 3), null, 2))}</pre></details>`;
   };
 
-  const viewMap = () => {
-    if (!S.map || !S.mapping) return `${head('Step 5', 'Data mapping', '')}<div class="card"><div class="card-b">${errorBox() || '<ul class="list"><li><span class="mark run"></span><span class="t">Reading your tables…</span></li></ul>'}</div></div>`;
+  const viewMap = (embedded = false) => {
+    if (!S.map || !S.mapping) return `${embedded ? '' : head('Step 5', 'Data mapping', '')}<div class="card"><div class="card-b">${errorBox() || '<ul class="list"><li><span class="mark run"></span><span class="t">Reading your tables…</span></li></ul>'}</div></div>`;
     const a = S.ai;
     const c = S.mapCheck;
     const tab = MAP_TABS.find((t) => t.key === S.mapTab) || MAP_TABS[0];
     const d = S.mapDraft;
-    return `${head('Step 5', 'Data mapping', 'Tell the plugin where your products, stock and orders live. Your tables and code are not changed. The plugin converts your rows to ONDC, and ONDC orders back into your rows.')}
+    return `${embedded ? '' : head('Step 5', 'Data mapping', 'Tell the plugin where your products, stock and orders live. Your tables and code are not changed. The plugin converts your rows to ONDC, and ONDC orders back into your rows.')}
       <section class="cta"><span class="ico">${icon('spark')}</span><div style="flex:1;min-width:240px"><p class="eyebrow" style="color:var(--gold)">MetaConsole AI</p><h3>Let AI draft the mapping</h3>
         <p>Reads table and column names only, never your data. It checks its draft against your database and fixes its own mistakes once. You review everything before saving.</p>
         <div class="draft-row">
@@ -478,11 +477,11 @@
           </div></section>
         </aside>
       </div>
-      <div class="actions"><button class="btn btn-g" data-act="go" data-to="db">Back</button>
+      <div class="actions"><button class="btn btn-g" data-act="${embedded ? 'sw-view' : 'go'}" data-to="db" data-view="main">${embedded ? 'Back to the Switch plan' : 'Back'}</button>
         <div class="right">
           ${S.map.saved ? `<button class="btn btn-g" data-act="map-remove">Remove mapping</button>` : ''}
           <button class="btn btn-g" data-act="map-save" ${c?.ok && !S.busy ? '' : 'disabled'}>${spinner('mapsave', 'Saving…') || (S.mapDirty || !S.map.saved ? 'Save mapping' : 'Saved ✓')}</button>
-          <button class="btn btn-p" data-act="go" data-to="finish" ${S.schema?.ready && !S.mapDirty ? '' : 'disabled'}>Next: finish ${icon('chev')}</button>
+          ${embedded ? '' : `<button class="btn btn-p" data-act="go" data-to="finish" ${S.schema?.ready && (!S.mapDirty || (S.schema.connector === 'native' && !S.map.saved)) ? '' : 'disabled'}>Next: finish ${icon('chev')}</button>`}
         </div></div>`;
   };
 
@@ -519,7 +518,7 @@
         S.error = err.message;
       } finally {
         if (['mapcheck', 'mappreview'].includes(S.busy)) S.busy = '';
-        if (S.step === 'map') render();
+        if (inStudio()) render();
       }
     }, delay);
   };
@@ -532,6 +531,176 @@
     scheduleMapCheck(0);
     S.mapDirty = !S.map.saved;
   });
+
+  /* ---------- MetaConsole Switch: one step — analyse, plan, fix & connect ---------- */
+
+  const inStudio = () => S.step === 'switch' && S.swMode === 'switch' && S.swView === 'studio';
+  const SW_PHASES = ['Reading your tables and columns', 'Comparing them with what ONDC needs', 'Reading your products through the Switch', 'MetaConsole AI is drafting the plan'];
+
+  const aiKeyRow = () => {
+    const a = S.ai;
+    if (a?.configured) return `<p class="hint sw-ready" style="margin:0"><span class="mark ok">✓</span> MetaConsole AI is ready — a key is saved in the plugin .env.</p>`;
+    return `<div class="sw-key">
+      ${['gemini', 'claude'].map((k) => `<button class="mini dark ${S.provider === k ? 'on' : ''}" data-act="provider" data-p="${k}">${k === 'gemini' ? 'Gemini' : 'Claude'}</button>`).join('')}
+      <input class="inp mono" type="password" data-ai="apiKey" value="${esc(S.apiKey)}" placeholder="${S.provider === 'gemini' ? 'Gemini API key (AIza…)' : 'Claude API key (sk-ant-…)'}" autocomplete="off" spellcheck="false">
+      <label class="check"><input type="checkbox" data-ai="saveKey" ${S.saveKey ? 'checked' : ''}> Save it in the plugin .env</label>
+      <p class="hint" style="margin:0;flex-basis:100%">Without a key the Switch still analyses your structure; MetaConsole AI is needed to draft mappings and fill missing product data.</p></div>`;
+  };
+
+  // the scanning card while the analysis runs
+  const swScanning = () => `<section class="card sw-scan"><div class="card-b">
+      <div class="radar" aria-hidden="true"><i></i><span class="d1"></span><span class="d2"></span><span class="d3"></span></div>
+      <div style="flex:1;min-width:240px"><p class="eyebrow">MetaConsole AI · analysing</p><h3>${esc(SW_PHASES[S.swPhase % SW_PHASES.length])}…</h3>
+        <ul class="sw-phases">${SW_PHASES.map((p, i) => `<li class="${i < S.swPhase ? 'ok' : i === S.swPhase ? 'run' : ''}"><span class="mark ${i < S.swPhase ? 'ok' : i === S.swPhase ? 'run' : 'info'}">${i < S.swPhase ? '✓' : ''}</span>${esc(p)}</li>`).join('')}</ul></div>
+    </div></section>`;
+
+  // the plan: what the Switch will map or convert
+  const swPlan = () => {
+    const a = S.sw;
+    const c = a.connection;
+    const cat = a.catalog;
+    const blocked = a.plan.some((p) => p.blocked);
+    const conf = (c.confidence || []).length;
+    const lvl = (x) => badge(x.level === 'high' ? 'ok' : x.level === 'low' ? 'bad' : 'warn', x.level === 'high' ? 'sure' : x.level === 'low' ? 'check' : 'likely');
+    return `<section class="card sw-plan"><div class="card-h"><div><h2>What the Switch will do for ONDC</h2>
+        <p>${c.kind === 'native' ? 'Your tables already fit — the Switch reads them directly.' : c.kind === 'mapping' ? `MetaConsole AI ${c.saved ? 'uses your saved mapping' : 'mapped your tables'} — they stay exactly as they are.` : 'Your tables differ from the standard layout.'}</p></div>
+        <button class="btn btn-g btn-sm" data-act="sw-analyse">${icon('search')} Analyse again</button></div>
+      <div class="card-b">
+        <div class="stats sw-stats">
+          <div class="stat"><b>${c.tables.length || '—'}</b><span>Tables connected</span></div>
+          <div class="stat"><b>${c.kind === 'native' ? 'Direct' : c.kind === 'mapping' ? 'Mapped' : '?'}</b><span>How it reads them</span></div>
+          <div class="stat"><b>${cat ? `${cat.publishable}/${cat.offered}` : '—'}</b><span>Products on ONDC now</span></div>
+          <div class="stat hi"><b>${cat ? `${cat.after}/${cat.offered}` : '—'}</b><span>After connecting</span></div>
+        </div>
+        <ol class="sw-list">${a.plan.map((p, i) => `<li class="${p.blocked ? 'blocked' : ''}"><span class="n">${p.blocked ? '!' : i + 1}</span><div><b>${esc(p.title)}</b><small>${esc(p.detail || '')}</small></div></li>`).join('')}</ol>
+        ${c.kind === 'mapping' && !c.ready && (c.errors || []).length ? `<div class="alert bad" style="display:block"><b>The drafted mapping has ${c.errors.length} error(s).</b><ul class="elist">${c.errors.slice(0, 5).map((e) => `<li><span class="mono">${esc(e.path)}</span> ${esc(e.message)}</li>`).join('')}</ul></div>` : ''}
+        ${cat && cat.fixes ? `<details class="more"><summary>See the ${cat.fixes.categories.filter((x) => x.suggestion).length} category conversion(s) and ${cat.fixes.products.filter((x) => x.length_cm !== null).length} box size(s)</summary>
+          <ul class="elist">${cat.fixes.categories.map((x) => `<li>${esc(x.category_name || '(no category)')} <b>→ ${esc(x.suggestion || 'needs a choice')}</b> · ${x.count} product(s) ${lvl(x)}</li>`).join('')}</ul>
+          <ul class="elist">${cat.fixes.products.slice(0, 12).map((x) => `<li>${esc(x.title)} — ${x.length_cm !== null ? `${x.length_cm}×${x.width_cm}×${x.height_cm} cm, ${x.weight_g} g` : '<b>needs a size</b>'}</li>`).join('')}${cat.fixes.products.length > 12 ? `<li>… and ${cat.fixes.products.length - 12} more</li>` : ''}</ul></details>` : ''}
+        ${c.kind === 'mapping' ? `<details class="more"><summary>See the ${c.tables.length} table(s) the Switch reads${conf ? ` · ${conf} AI note(s)` : ''}</summary><ul class="elist">${c.tables.map((t) => `<li>${esc(t.entity)} ← <span class="mono">${esc(t.table)}</span></li>`).join('')}${(c.confidence || []).filter((x) => x.level !== 'high').map((x) => `<li><span class="mono">${esc(x.path)}</span> ${esc(x.reason)}</li>`).join('')}</ul></details>` : ''}
+        <div class="sw-go">
+          <button class="btn btn-p btn-lg sw-cta" data-act="sw-connect" ${blocked || S.busy ? 'disabled' : ''}>${icon('spark')} Fix &amp; connect Switch with MetaConsole AI</button>
+          ${c.kind === 'mapping' ? `<button class="btn btn-g" data-act="sw-view" data-view="studio">${icon('link')} Review the mapping by hand</button>` : ''}
+        </div>
+        ${blocked ? `<p class="hint">${c.needsKey || (cat && cat.needsKey) ? 'Add a MetaConsole AI key above and analyse again to unlock every part of the plan.' : 'Fix the mapping (Review the mapping by hand), then analyse again.'}</p>` : ''}
+      </div></section>`;
+  };
+
+  // the live connect run: every part is a real request; the picture follows them
+  const swLive = () => {
+    const r = S.swRun;
+    const done = r.stage >= r.steps.length && !r.error;
+    const pct = Math.round((Math.min(r.stage, r.steps.length) / r.steps.length) * 100);
+    return `<section class="card sw-live ${done ? 'done' : ''} ${r.error ? 'bad' : ''}"><div class="card-b">
+      <div class="sw-net" aria-hidden="true">
+        <div class="sw-node"><span class="ic">${icon('db')}</span><b>Your website</b><small>${S.sw?.connection?.tables?.length || ''} tables</small></div>
+        <div class="sw-wire"><i></i><i></i><i></i></div>
+        <div class="sw-core"><span class="ring"></span><span class="ring r2"></span><span class="ic">${done ? icon('check') : icon('spark')}</span><b>MetaConsole Switch</b></div>
+        <div class="sw-wire"><i></i><i></i><i></i></div>
+        <div class="sw-node"><span class="ic">${icon('flag')}</span><b>ONDC network</b><small>${S.swResult?.catalog ? `${S.swResult.catalog.publishable} products` : 'buyer apps'}</small></div>
+      </div>
+      <h3 class="sw-title">${r.error ? 'The Switch stopped' : done ? 'Switch connected' : `${esc(r.steps[r.stage]?.label || 'Connecting')}…`}</h3>
+      <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+      <ul class="stages sw-stages">${r.steps.map((st, i) => {
+        const state = r.error && i === r.stage ? 'bad' : i < r.stage || done ? 'ok' : i === r.stage ? 'run' : 'wait';
+        return `<li class="${state}"><span class="mark ${state === 'wait' ? 'info' : state}">${state === 'ok' ? '✓' : state === 'bad' ? '!' : state === 'wait' ? i + 1 : ''}</span><span>${esc(st.label)}${st.note ? ` <small>${esc(st.note)}</small>` : ''}</span></li>`;
+      }).join('')}</ul>
+      ${r.error ? `<div class="alert bad" style="margin-top:14px">${esc(r.error)}</div><div style="margin-top:12px"><button class="btn btn-p" data-act="sw-connect">Try again</button> <button class="btn btn-g" data-act="sw-reset">Back to the plan</button></div>` : ''}
+      ${done && S.swResult ? `<div class="alert ok" style="margin-top:14px;display:block"><b>Your website is connected to ONDC through the MetaConsole Switch.</b>${S.swResult.catalog ? ` ${S.swResult.catalog.publishable} of ${S.swResult.catalog.offered} products can be published.` : ''} Next: finish setup.</div>` : ''}
+    </div></section>`;
+  };
+
+  const viewSwitch = () => {
+    const mode = S.swMode;
+    const options = `<div class="sw-options">
+        <button class="sw-opt ${mode === 'switch' ? 'on' : ''}" data-act="sw-mode" data-mode="switch">
+          <span class="tag">Recommended</span><b>${icon('spark')} Use MetaConsole Switch</b>
+          <small>MetaConsole AI analyses your website, maps or fills in what ONDC needs, and connects it. No changes to your code or tables.</small></button>
+        <button class="sw-opt ${mode === 'database' ? 'on' : ''}" data-act="sw-mode" data-mode="database">
+          <b>${icon('db')} Change my database instead</b>
+          <small>MetaConsole AI drafts SQL that reshapes your database to the plugin's standard layout. You approve every statement.</small></button>
+      </div>`;
+    let body = '';
+    if (mode === 'database') body = viewAi(true);
+    else if (S.swView === 'studio') body = viewMap(true);
+    else if (S.swRun) body = swLive();
+    else {
+      body = `<section class="card"><div class="card-b" style="display:grid;gap:12px">${aiKeyRow()}</div></section>
+        ${S.busy === 'swAnalyse' ? swScanning() : S.sw ? swPlan() : `<section class="cta sw-start"><span class="ico">${icon('search')}</span><div style="flex:1;min-width:240px">
+          <p class="eyebrow" style="color:var(--gold)">Step one</p><h3>Let MetaConsole AI analyse your website</h3>
+          <p>It reads your table structure and your catalogue, works out how ONDC can read them, and finds every product ONDC would refuse. You see the full plan before anything changes.</p></div>
+          <button class="btn btn-p btn-lg" data-act="sw-analyse">${icon('spark')} Analyse my website</button></section>`}`;
+    }
+    const connected = S.swRun && S.swRun.stage >= S.swRun.steps.length && !S.swRun.error;
+    return `${head('Step 5', 'MetaConsole Switch', 'Connect your website to ONDC as it is. The Switch converts your data to ONDC and ONDC orders back into your own tables — MetaConsole AI works out how.')}
+      ${options}
+      ${errorBox()}
+      ${body}
+      ${mode === 'switch' && S.swView === 'studio' ? '' : `<div class="actions"><button class="btn btn-g" data-act="go" data-to="db">Back</button>
+        <div class="right"><button class="btn btn-p" data-act="go" data-to="finish" ${S.schema?.ready && !S.busy ? '' : 'disabled'}>${connected ? 'Next: finish' : 'Skip — finish'} ${icon('chev')}</button></div></div>`}`;
+  };
+
+  // analyse: one request; the phase list moves while MetaConsole AI works
+  let swTimer = null;
+  const swAnalyse = async () => {
+    S.busy = 'swAnalyse'; S.error = ''; S.sw = null; S.swRun = null; S.swPhase = 0; render();
+    clearInterval(swTimer);
+    swTimer = setInterval(() => { if (S.swPhase < SW_PHASES.length - 1) { S.swPhase += 1; if (S.step === 'switch') render(); } }, 1600);
+    try {
+      S.sw = await api('POST', '/api/switch/analyse', { provider: S.provider, api_key: S.apiKey, model: S.model, save_key: S.saveKey });
+      if (S.saveKey && S.apiKey) { try { S.ai = await api('GET', '/api/ai/status'); S.apiKey = ''; } catch { /* keep the key in the field */ } }
+    } catch (err) {
+      S.error = err.message;
+    } finally {
+      clearInterval(swTimer);
+      S.busy = ''; render();
+    }
+  };
+
+  // connect: each part of the plan is its own request, so the animation shows real progress
+  const swConnect = async () => {
+    const a = S.sw;
+    if (!a) return;
+    const c = a.connection;
+    const fixes = a.catalog && a.catalog.fixes;
+    const cats = fixes ? fixes.categories.filter((x) => x.suggestion).map((x) => ({ key: x.key, ondc_category: x.suggestion })) : [];
+    const sizes = fixes ? fixes.products.filter((x) => x.length_cm !== null && x.weight_g !== null) : [];
+    const steps = [{ id: 'tables', label: "Preparing the Switch's own tables" }];
+    if (c.kind === 'mapping' && !c.saved) steps.push({ id: 'mapping', label: `Saving the data mapping (${c.tables.length} tables)`, body: { mapping: c.mapping } });
+    else steps.push({ id: 'read', label: c.kind === 'mapping' ? 'Using your saved data mapping' : 'Linking your website tables directly' });
+    if (cats.length || sizes.length) steps.push({ id: 'catalog', label: `Converting product data for ONDC (${cats.length} categor${cats.length === 1 ? 'y' : 'ies'}, ${sizes.length} box size${sizes.length === 1 ? '' : 's'})`, body: { categories: cats, products: sizes } });
+    steps.push({ id: 'verify', label: 'Verifying the connection end to end' });
+
+    // a retry continues from the part that failed
+    const from = S.swRun && S.swRun.error && S.swRun.steps.length === steps.length ? S.swRun.stage : 0;
+    S.swRun = { steps, stage: from, error: '' };
+    S.busy = 'swConnect'; S.error = ''; render();
+    const minStep = 900; // each part stays on screen long enough to read
+    try {
+      for (let i = from; i < steps.length; i += 1) {
+        S.swRun.stage = i; render();
+        const st = steps[i];
+        const started = Date.now();
+        let r = null;
+        if (st.id !== 'read') r = await api('POST', '/api/switch/connect', { step: st.id, ...(st.body || {}) });
+        if (st.id === 'catalog' && r?.saved) st.note = `${r.saved.products_categorised} categorised · ${r.saved.sized} sized`;
+        if (st.id === 'tables' && r?.applied?.length) st.note = `${r.applied.length} new`;
+        if (st.id === 'verify') {
+          S.swResult = r;
+          if (!r.ready) throw new Error('The structure still does not fit — review the mapping and connect again.');
+        }
+        const wait = minStep - (Date.now() - started);
+        if (wait > 0) await sleep(wait);
+      }
+      S.swRun.stage = steps.length;
+      S.schema = await api('GET', '/api/schema');
+      toast('MetaConsole Switch connected');
+    } catch (err) {
+      S.swRun.error = err.message;
+    } finally {
+      S.busy = ''; render();
+    }
+  };
 
   const viewFinish = () => {
     const f = S.finish;
@@ -553,18 +722,21 @@
         ${f.env_ready ? '' : '<p class="small-note">Some credentials are still missing — the ONDC dashboard lists them.</p>'}
       </div></section>`;
     }
-    return `${head('Step 7', 'Ready to finish', 'Marks setup as complete in your database, which unlocks the ONDC console in your admin panel.')}
+    return `${head('Step 6', 'Ready to finish', 'Marks setup as complete in your database, which unlocks the ONDC console in your admin panel.')}
       <section class="card"><div class="card-b"><ul class="list">
         <li><span class="mark ok">✓</span><span><span class="t">Plugin installed</span><br><span class="d">${esc(S.detect?.paths?.pluginBackend || '')} · ${esc(S.detect?.paths?.pluginFrontend || '')}</span></span></li>
         <li><span class="mark ${S.env?.ready ? 'ok' : 'warn'}">${S.env?.ready ? '✓' : '!'}</span><span><span class="t">Credentials</span><br><span class="d">${S.env?.ready ? 'All required settings are valid' : 'Some are missing — you can add them later; the dashboard will remind you'}</span></span></li>
         <li><span class="mark ${S.schema?.ready ? 'ok' : 'bad'}">${S.schema?.ready ? '✓' : '!'}</span><span><span class="t">Database</span><br><span class="d">${S.schema?.ready ? (S.schema.connector === 'mapping' ? 'Connected through your data mapping' : 'Matches what the plugin needs') : 'Still has blocking issues — go back to the database step'}</span></span></li>
+        ${S.catalog ? `<li><span class="mark ${S.catalog.held ? 'warn' : 'ok'}">${S.catalog.held ? '!' : '✓'}</span><span><span class="t">Catalogue</span><br><span class="d">${S.catalog.held
+          ? `${S.catalog.publishable} of ${S.catalog.offered} ONDC-enabled product(s) can be published; ${S.catalog.held} held back: ${S.catalog.reasons.map((r) => `${esc(r.reason)} (${r.count})`).join(' · ')}. Does not block setup — after Finish, MetaConsole AI can fill them for you (ONDC → Switch → Fix with MetaConsole AI), or fill them in the product form.`
+          : `All ${S.catalog.offered} ONDC-enabled product(s) can be published`}</span></span></li>` : ''}
       </ul></div></section>
       ${errorBox()}
       <div class="actions"><button class="btn btn-g" data-act="go" data-to="db">Back</button>
         <div class="right"><button class="btn btn-p btn-lg" data-act="finish" ${S.schema?.ready && !S.busy ? '' : 'disabled'}>${spinner('finish', 'Finishing…') || 'Finish setup'}</button></div></div>`;
   };
 
-  const VIEWS = { welcome: viewWelcome, install: viewInstall, env: viewEnv, db: viewDb, map: viewMap, ai: viewAi, finish: viewFinish };
+  const VIEWS = { welcome: viewWelcome, install: viewInstall, env: viewEnv, db: viewDb, switch: viewSwitch, finish: viewFinish };
   const render = () => {
     renderRail();
     const view = $('#view');
@@ -574,7 +746,7 @@
     const attr = active && active.dataset ? FOCUS_ATTRS.find((k) => active.dataset[k] !== undefined) : null;
     const selector = attr ? `[data-${attr.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${CSS.escape(active.dataset[attr])}"]` : null;
     const caret = attr && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd, active.scrollTop] : null;
-    view.classList.toggle('wide', S.step === 'map');
+    view.classList.toggle('wide', inStudio());
     view.innerHTML = VIEWS[S.step]();
     if (selector) {
       const el = view.querySelector(selector);
@@ -595,9 +767,13 @@
   const onEnter = (step) => {
     if (step === 'env' && !S.env) loadEnv();
     if (step === 'db') loadSchema();
-    if (step === 'ai' && !S.ai) loadAi();
-    if (step === 'map') loadMap();
+    if (step === 'switch') {
+      if (!S.ai) loadAi();
+      if (!S.schema) loadSchema();
+      if (inStudio()) loadMap();
+    }
     if (step === 'finish' && (!S.env || !S.schema)) run('pre', async () => { S.env = S.env || await api('GET', '/api/env'); S.schema = await api('GET', '/api/schema'); });
+    if (step === 'finish') api('GET', '/api/catalog').then((c) => { S.catalog = c; if (S.step === 'finish') render(); }).catch(() => { S.catalog = null; });
   };
 
   /* ---------- dependencies: start the install, then poll until it's done ---------- */
@@ -663,7 +839,7 @@
     const t = e.target;
     if (t.dataset.env) S.envEdits[t.dataset.env] = t.value;
     if (t.dataset.ai) S[t.dataset.ai] = t.type === 'checkbox' ? t.checked : t.value;
-    if (S.step === 'map' && S.mapping && onMapInput(t)) scheduleMapCheck();
+    if (inStudio() && S.mapping && onMapInput(t)) scheduleMapCheck();
   });
   // mapping text inputs; returns true when the mapping changed
   const onMapInput = (t) => {
@@ -761,13 +937,19 @@
 
   document.addEventListener('change', (e) => {
     const t = e.target;
-    if (S.step === 'map' && S.mapping && onMapChange(t)) { scheduleMapCheck(200); return; }
+    if (inStudio() && S.mapping && onMapChange(t)) { scheduleMapCheck(200); return; }
     if (t.dataset.ai === 'saveKey') S.saveKey = t.checked;
     if (t.dataset.act === 'pick') {
       const id = Number(t.dataset.id);
       if (t.checked) S.picked.add(id); else S.picked.delete(id);
       render();
     }
+  });
+
+  // reopening a passed step from the rail with the keyboard
+  document.addEventListener('keydown', (e) => {
+    const li = e.target.closest && e.target.closest('.steps li.open');
+    if (li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); li.click(); }
   });
 
   document.addEventListener('click', (e) => {
@@ -849,6 +1031,11 @@
         if (S.schema.ready) toast('Your database now matches');
       });
     }
+    if (act === 'sw-mode') { S.swMode = el.dataset.mode; S.error = ''; if (S.swMode === 'database' && !S.ai) loadAi(); return render(); }
+    if (act === 'sw-view') { S.swView = el.dataset.view; S.error = ''; if (S.swView === 'studio') { if (!S.mapping && S.sw?.connection?.mapping) S.mapping = JSON.parse(JSON.stringify(S.sw.connection.mapping)); loadMap(); } return render(); }
+    if (act === 'sw-analyse') return swAnalyse();
+    if (act === 'sw-connect') return swConnect();
+    if (act === 'sw-reset') { S.swRun = null; return render(); }
     if (act === 'map-tab') { S.mapTab = el.dataset.tab; return render(); }
     if (act === 'map-json') {
       if (!S.mapJson) { S.mapJsonText = JSON.stringify(cleanMapping(), null, 2); S.mapJsonError = ''; }

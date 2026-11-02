@@ -7,11 +7,13 @@
  *   GET  /env                  step 1 — every ONDC variable: ok / missing / invalid / needs restart
  *   POST /env/template         the .env block to paste; { generate_keys: true } fills in a fresh keypair
  *   GET  /schema               step 2 — the website's tables against what the plugin needs
+ *   GET  /catalog              how many products can reach ONDC, and why the rest are held back
  *   POST /migrate              re-run the plugin's own migrations (after a schema fix)
  *   POST /ai/propose           step 3 — MetaConsole AI drafts the SQL fix (nothing runs yet)
  *   POST /ai/models            the Gemini models this key can use (Google retires ids often)
  *   POST /sql/check            check pasted SQL against the installer's rules
  *   POST /sql/apply            run reviewed statements (re-checked here, one at a time)
+ *   POST /switch/analyse | /switch/connect   MetaConsole Switch: analyse the site, then connect it step by step
  *   GET  /mapping, POST /mapping/{validate,preview,dry-run,draft,save,remove}   Data mapping (ondc.mapping.json)
  *   POST /complete | /reset    unlock / re-lock the console (see the gate in ../index.js)
  */
@@ -25,6 +27,7 @@ const { checkEnv, checkSchema } = require('./checks');
 const sqlGuard = require('./sqlGuard');
 const metaconsole = require('./metaconsole');
 const mapping = require('./mapping');
+const switchConnect = require('./switchConnect');
 
 const { getState, setState } = state;
 
@@ -78,6 +81,10 @@ module.exports = ({ migrate }) => {
   }));
 
   router.get('/schema', wrap(async () => publicSchema(await checkSchema())));
+
+  // catalogue readiness (product data, not structure) for the Finish step; never blocks setup
+  // eslint-disable-next-line global-require
+  router.get('/catalog', wrap(async () => require('../adminController').catalogReadiness()));
 
   router.post('/migrate', wrap(async () => {
     try {
@@ -143,6 +150,22 @@ module.exports = ({ migrate }) => {
     log.push(...results.map((r) => ({ ...r, at: now(), by: req.user?.id || null })));
     await setState('schema_fixes', toJson(log.slice(-200))).catch(() => {});
     return { results, applied: results.filter((r) => r.ok).length, failed: results.some((r) => !r.ok), schema: publicSchema(await checkSchema()) };
+  }));
+
+  // MetaConsole Switch (switchConnect.js): analyse the site, then connect it part by part — same as the setup wizard
+  router.post('/switch/analyse', wrap(async (req) => {
+    const { provider, api_key: apiKey, model } = req.body || {};
+    await migrate().catch(() => []); // the Switch's own tables, needed to read the catalogue through it
+    try {
+      return await switchConnect.analyse({ provider, apiKey, model });
+    } catch (err) {
+      throw aiFail(err);
+    }
+  }));
+  router.post('/switch/connect', wrap(async (req) => {
+    const step = req.body?.step;
+    if (step === 'tables') return { applied: await migrate() };
+    return switchConnect.connect(step, req.body || {}, req.user?.id ?? null);
   }));
 
   // Data mapping (install/mapping.js): the same Mapping Studio the setup wizard uses.

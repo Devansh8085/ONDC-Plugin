@@ -1777,6 +1777,43 @@ const invoice = async (req, res) => {
   return undefined;
 };
 
+/**
+ * How much of the catalogue can reach ONDC, and what holds the rest back. Data, not structure:
+ * the setup wizards show it on their Finish step as a warning (it never blocks setup).
+ */
+const catalogReadiness = async () => {
+  const { rows } = await catalogRows();
+  const offered = rows.filter((r) => r.enabled);
+  const reasons = {};
+  offered.filter((r) => r.issues.length).forEach((r) => r.issues.forEach((i) => { reasons[i] = (reasons[i] || 0) + 1; }));
+  return {
+    offered: offered.length,
+    publishable: offered.filter((r) => r.publishable).length,
+    held: offered.filter((r) => r.issues.length).length,
+    reasons: Object.entries(reasons).sort((x, y) => y[1] - x[1]).map(([reason, count]) => ({ reason, count })),
+  };
+};
+
+/**
+ * MetaConsole AI fixes for product data that holds items back (install/catalogFix.js). Admin only:
+ * the draft sends catalogue text to an AI provider, and apply writes ONDC overrides for products.
+ */
+const adminOnly = (req) => { if (req.user?.role !== 'admin') throw new HttpError(403, 'Only an admin can run MetaConsole AI fixes.'); };
+const catalogFixDraft = async (req) => {
+  adminOnly(req);
+  const { provider, api_key: apiKey, model } = req.body || {};
+  try {
+    return await require('./install/catalogFix').draft({ provider, apiKey, model }); // eslint-disable-line global-require
+  } catch (err) {
+    throw new HttpError(err.status || 502, err.message);
+  }
+};
+const catalogFixApply = async (req) => {
+  adminOnly(req);
+  const saved = await require('./install/catalogFix').apply(req.body || {}, req.user?.id ?? null); // eslint-disable-line global-require
+  return { saved, readiness: await catalogReadiness() };
+};
+
 /** Health check page: install, configuration, go-live, catalogue and network in one report (health.js). */
 const health = () => require('./health').report({ status, catalogRows }); // eslint-disable-line global-require
 /** The switch's live map: website tables ↔ bridge operations ↔ ONDC calls (bridge.js). */
@@ -1788,6 +1825,9 @@ module.exports = {
   MAINTENANCE_TABLES,
   status,
   health,
+  catalogReadiness,
+  catalogFixDraft,
+  catalogFixApply,
   bridge,
   catalog,
   toggleProduct,

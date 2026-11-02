@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Database, Download,
-  KeyRound, Link2, Play, RefreshCw, Rocket, ShieldCheck, Sparkles, Table2, Terminal, Wand2, XCircle
+  KeyRound, Play, RefreshCw, Rocket, ShieldCheck, Sparkles, Table2, Terminal, Wand2, XCircle
 } from 'lucide-react';
 import { ondcInstallApi, ondcErrorMessage } from '../api';
 import { notify } from '../host';
@@ -11,22 +11,22 @@ import { OndcPageHeader } from './OndcPageHeader';
 import { Badge, Card, ErrorNote, Note, Section, Spinner, btn, cn } from './ondcUi';
 import { ONDC_BASE } from './constants';
 import { OndcMappingPage } from './OndcMappingPage';
+import { OndcSwitchStep } from './OndcSwitchStep';
 
 /*
- * First-run setup for the ONDC plugin, in five steps (everything that needs fixing is fixed here):
+ * First-run setup for the ONDC plugin, in four steps (everything that needs fixing is fixed here):
  *   1 Environment     the .env block to paste, then a check of what the backend actually has
  *   2 Database        the website's tables against what the plugin's SQL needs
- *   3 Data mapping    only when step 2 fails: tell the plugin where the site's data lives (no database changes)
- *   4 MetaConsole AI  or instead: MetaConsole AI drafts additive SQL; the admin reviews and applies it
- *   5 Finish
+ *   3 MetaConsole Switch  MetaConsole AI analyses the site and connects it as it is (mapping + product data),
+ *                         or — the other option — drafts additive SQL that reshapes the database
+ *   4 Finish
  * Nothing changes the database without a click on Apply, and the server re-checks every statement.
  */
 
 const STEPS = [
   { key: 'env', label: 'Environment', hint: 'Credentials in .env', icon: KeyRound },
   { key: 'db', label: 'Database', hint: 'Tables & columns', icon: Database },
-  { key: 'map', label: 'Data mapping', hint: 'Only if your tables differ', icon: Link2 },
-  { key: 'ai', label: 'MetaConsole AI', hint: 'Or change the database', icon: Sparkles },
+  { key: 'switch', label: 'MetaConsole Switch', hint: 'Connect your data with MetaConsole AI', icon: Sparkles },
   { key: 'done', label: 'Finish', icon: Rocket, hint: 'Go to the console' }
 ];
 
@@ -56,7 +56,7 @@ const downloadText = (name, text) => {
 /* ---------- shared bits ---------- */
 
 const Stepper = ({ current, done }) => (
-  <ol className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+  <ol className="grid grid-cols-2 lg:grid-cols-4 gap-3">
     {STEPS.map((s, i) => {
       const Icon = s.icon;
       const isDone = done.includes(s.key);
@@ -314,7 +314,7 @@ function SchemaReport({ schema }) {
   );
 }
 
-function DbStep({ onBack, onNext, onAi, onMap, schema, setSchema }) {
+function DbStep({ onBack, onNext, schema, setSchema }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
@@ -346,7 +346,6 @@ function DbStep({ onBack, onNext, onAi, onMap, schema, setSchema }) {
 
   useEffect(() => { if (!schema) check(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
-  const hostOk = schema && schema.totals.blocking === 0;
 
   return (
     <div className="space-y-5">
@@ -360,8 +359,8 @@ function DbStep({ onBack, onNext, onAi, onMap, schema, setSchema }) {
         {error && <ErrorNote className="mb-4">{error}</ErrorNote>}
         {schema?.connector === 'mapping' && (
           schema.mapping.ok
-            ? <Note tone="ok" icon={CheckCircle2} className="mb-4">Connected through your <button type="button" onClick={onMap} className="underline font-semibold">data mapping</button>: the plugin reads and writes your own tables as they are, so the standard layout below does not apply.</Note>
-            : <Note tone="error" icon={AlertTriangle} className="mb-4">Your data mapping has {schema.mapping.errors.length} error(s). <button type="button" onClick={onMap} className="underline font-semibold">Fix the mapping</button></Note>
+            ? <Note tone="ok" icon={CheckCircle2} className="mb-4">Connected through your <button type="button" onClick={onNext} className="underline font-semibold">data mapping</button>: the plugin reads and writes your own tables as they are, so the standard layout below does not apply.</Note>
+            : <Note tone="error" icon={AlertTriangle} className="mb-4">Your data mapping has {schema.mapping.errors.length} error(s). <button type="button" onClick={onNext} className="underline font-semibold">Fix the mapping</button></Note>
         )}
         {!schema ? <Spinner label="Reading the database structure…" /> : <SchemaReport schema={schema} />}
       </Section>
@@ -383,52 +382,15 @@ function DbStep({ onBack, onNext, onAi, onMap, schema, setSchema }) {
         </Section>
       )}
 
-      {schema && !hostOk && (
-        <Card className="relative overflow-hidden p-6 sm:p-7 !bg-gradient-to-br from-[#C20018] to-[#8A0012] !border-[#C20018] text-white">
-          <div className="relative flex flex-col lg:flex-row lg:items-center gap-5">
-            <span className="o-ico dark !w-14 !h-14 ring-1 ring-white/15"><Link2 size={24} /></span>
-            <div className="flex-1 min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#F7EFD9]">Recommended · no database changes</p>
-              <h3 className="mt-1 font-display text-[24px] leading-tight">Map your data</h3>
-              <p className="mt-1.5 text-[13px] text-white/80 max-w-2xl">
-                Tell the plugin where your products, stock and orders live. Your tables and code stay exactly as they are; MetaConsole AI can draft the mapping for you.
-              </p>
-            </div>
-            <button type="button" onClick={onMap} className="o-btn !bg-white !text-[#C20018] hover:!bg-[#FBEAEC] flex-shrink-0">
-              <Link2 size={16} /> Map my data
-            </button>
-          </div>
-        </Card>
-      )}
-
-      {schema && !hostOk && (
-        <Card className="relative overflow-hidden p-6 sm:p-7 !bg-gradient-to-br from-[#352414] to-[#24170B] !border-[#352414] text-white">
-          <div className="absolute -right-10 -top-10 w-48 h-48 rounded-full bg-[#C20018]/30 blur-3xl" aria-hidden="true" />
-          <div className="relative flex flex-col lg:flex-row lg:items-center gap-5">
-            <span className="o-ico dark !w-14 !h-14 ring-1 ring-white/15"><Wand2 size={24} /></span>
-            <div className="flex-1 min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#C2A14A]">The structure does not match</p>
-              <h3 className="mt-1 font-display text-[24px] leading-tight">Or change the database with MetaConsole AI</h3>
-              <p className="mt-1.5 text-[13px] text-white/75 max-w-2xl">
-                MetaConsole AI reads your table structure (never your data) and drafts SQL that adds what the plugin needs — new columns, mirrored columns or mapping views — without touching what your website already uses. You review every statement before anything runs.
-              </p>
-            </div>
-            <button type="button" onClick={onAi} className="o-btn !bg-[#C20018] hover:!bg-[#A80015] text-white flex-shrink-0">
-              <Sparkles size={16} /> Fix with MetaConsole AI
-            </button>
-          </div>
-        </Card>
-      )}
-
       <Footer>
         <button type="button" className={btn.secondary} onClick={onBack}>Back</button>
-        <button type="button" className={btn.primary} onClick={onNext} disabled={!schema?.ready}>Next: finish <ChevronRight size={15} /></button>
+        <button type="button" className={btn.primary} onClick={onNext} disabled={!schema}>Next: MetaConsole Switch <ChevronRight size={15} /></button>
       </Footer>
     </div>
   );
 }
 
-/* ---------- step 3: MetaConsole AI ---------- */
+/* ---------- the "change my database" option of the Switch step: MetaConsole AI SQL ---------- */
 
 function AiStep({ onBack, onFixed, setSchema }) {
   const [aiStatus, setAiStatus] = useState(null);
@@ -653,29 +615,15 @@ function AiStep({ onBack, onFixed, setSchema }) {
   );
 }
 
-/* ---------- step 3: data mapping ---------- */
-
-// The Mapping Studio inside the wizard: the site's tables are read as they are, nothing is altered.
-function MapStep({ onBack, onNext, schema, setSchema }) {
-  return (
-    <div className="space-y-5">
-      <OndcMappingPage onSchema={setSchema} />
-      <Footer>
-        <button type="button" className={btn.secondary} onClick={onBack}>Back</button>
-        <button type="button" className={btn.primary} onClick={onNext} disabled={!schema?.ready}>
-          {schema?.ready ? 'Next: finish' : 'Save a mapping without errors to continue'} <ChevronRight size={15} />
-        </button>
-      </Footer>
-    </div>
-  );
-}
-
-/* ---------- step 5: finish ---------- */
+/* ---------- step 4: finish ---------- */
 
 function DoneStep({ onBack, schema }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // product data (not structure): shown so nothing is a surprise later, never blocks Finish
+  const [catalog, setCatalog] = useState(null);
+  useEffect(() => { ondcInstallApi.catalog().then(setCatalog).catch(() => setCatalog(null)); }, []);
 
   const finish = async () => {
     setBusy(true);
@@ -702,6 +650,16 @@ function DoneStep({ onBack, schema }) {
           Credentials are in place and {schema?.database ? <b className="font-mono">{schema.database}</b> : 'the database'} matches what the ONDC plugin needs.
           Next: register with ONDC, then set <code className="font-mono text-[#C20018]">ONDC_ENABLED=true</code> and restart the backend.
         </p>
+        {catalog && catalog.held > 0 && (
+          <Note tone="warn" icon={AlertTriangle} className="mt-5 text-left">
+            <b>Catalogue: {catalog.publishable} of {catalog.offered} ONDC-enabled product(s) can be published.</b> {catalog.held} are held back until their data is filled in:
+            <ul className="list-disc ml-5 mt-1">{catalog.reasons.map((r) => <li key={r.reason}>{r.reason} — {r.count} product(s)</li>)}</ul>
+            <span className="block mt-1">This does not block setup. After Finish, MetaConsole AI can fill them for you on ONDC → Switch (Fix with MetaConsole AI), or fill them in the product form.</span>
+          </Note>
+        )}
+        {catalog && catalog.offered > 0 && catalog.held === 0 && (
+          <Note tone="ok" icon={CheckCircle2} className="mt-5 text-left">Catalogue: all {catalog.offered} ONDC-enabled product(s) can be published.</Note>
+        )}
         {error && <ErrorNote className="mt-5 text-left">{error}</ErrorNote>}
         <div className="mt-7 flex flex-wrap justify-center gap-3">
           <button type="button" className="o-btn o-btn-g" onClick={onBack}>Back</button>
@@ -748,11 +706,19 @@ export function OndcInstallPage() {
       {step === 'env' && <EnvStep onNext={() => go('env', 'db')} />}
       {step === 'db' && (
         <DbStep schema={schema} setSchema={setSchema} onBack={() => setStep('env')}
-          onNext={() => go('db', 'done')} onAi={() => go('db', 'ai')} onMap={() => go('db', 'map')} />
+          onNext={() => go('db', 'switch')} />
       )}
-      {step === 'map' && <MapStep schema={schema} setSchema={setSchema} onBack={() => setStep('db')} onNext={() => go('map', 'done')} />}
-      {step === 'ai' && <AiStep setSchema={setSchema} onBack={() => setStep('db')} onFixed={() => go('ai', 'done')} />}
-      {step === 'done' && <DoneStep schema={schema} onBack={() => setStep('db')} />}
+      {step === 'switch' && (
+        <OndcSwitchStep
+          schema={schema}
+          setSchema={setSchema}
+          onBack={() => setStep('db')}
+          onNext={() => go('switch', 'done')}
+          database={<AiStep setSchema={setSchema} onBack={() => setStep('db')} onFixed={() => go('switch', 'done')} />}
+          studio={<OndcMappingPage onSchema={setSchema} />}
+        />
+      )}
+      {step === 'done' && <DoneStep schema={schema} onBack={() => setStep('switch')} />}
     </div>
   );
 }
