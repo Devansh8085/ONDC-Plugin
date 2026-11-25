@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "products": {
+    "table": "items",
+    "key": "item_id",
+    "filter": [
+      {
+        "column": "state",
+        "equals": "live"
+      }
+    ],
+    "fields": {
+      "title": "name",
+      "description": "blurb",
+      "category_id": "cat_no",
+      "base_price": {
+        "divide": [
+          "price_paise",
+          100
+        ]
+      },
+      "compare_at_price": {
+        "divide": [
+          "mrp_paise",
+          100
+        ]
+      },
+      "tax_rate_percent": "gst",
+      "hsn_code": {
+        "coalesce": [
+          "hsn",
+          {
+            "const": "6211"
+          }
+        ]
+      },
+      "fabric": {
+        "json": [
+          "attrs",
+          "$.fabric"
+        ]
+      },
+      "gender": {
+        "json": [
+          "attrs",
+          "$.gender"
+        ]
+      },
+      "image_url": "cover",
+      "package_weight": {
+        "const": 400
+      },
+      "time_to_ship": {
+        "const": 2
+      },
+      "time_unit": {
+        "const": "Days"
+      },
+      "package_length": {
+        "const": 30
+      },
+      "package_width": {
+        "const": 25
+      },
+      "package_height": {
+        "const": 4
+      }
+    }
+  },
+  "variants": {
+    "table": "skus",
+    "key": "sku_pk",
+    "productKey": "item_id",
+    "fields": {
+      "sku": "code",
+      "variant_name": "label",
+      "final_price": {
+        "divide": [
+          "price_paise",
+          100
+        ]
+      },
+      "is_active": "live",
+      "size": "label"
+    },
+    "stock": {
+      "column": "qty"
+    }
+  },
+  "images": {
+    "table": "item_photos",
+    "productKey": "item_id",
+    "url": "url",
+    "primary": "main",
+    "orderBy": "pos"
+  },
+  "categories": {
+    "table": "cats",
+    "key": "cat_no",
+    "fields": {
+      "name": "label",
+      "parent_id": "up"
+    }
+  },
+  "orders": {
+    "table": "sales",
+    "key": "sale_id",
+    "amountsIn": "paise",
+    "orderNumberPrefix": "ONDC-",
+    "columns": {
+      "order_number": "ref",
+      "status": "state",
+      "total_amount": "total_paise",
+      "customer_name": "buyer",
+      "customer_phone": "phone",
+      "shipping_address_json": "ship_to",
+      "payment_status": "paid"
+    },
+    "fixed": {
+      "source": "ondc"
+    },
+    "statusMap": {
+      "confirmed": "new",
+      "processing_at_workshop": "packing",
+      "packed": "packed",
+      "shipped": "dispatched",
+      "out_for_delivery": "dispatched",
+      "delivered": "done",
+      "cancelled": "void",
+      "returned": "returned",
+      "pending": "new"
+    }
+  },
+  "orderLines": {
+    "table": "sale_lines",
+    "orderKey": "sale_id",
+    "amountsIn": "paise",
+    "columns": {
+      "sku": "code",
+      "quantity": "qty",
+      "unit_price": "price_paise",
+      "product_title": "title"
+    }
+  },
+  "statusHistory": {
+    "table": "sale_log",
+    "orderKey": "sale_id",
+    "columns": {
+      "status": "state",
+      "comment": "note"
+    }
+  },
+  "defaults": {
+    "ondcEnabled": true
+  }
+}

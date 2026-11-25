@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ONDC Setup</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/ONDC/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..600&family=Karla:wght@400..800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/ONDC/wizard.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="rail" aria-label="Setup steps">
+      <div class="brand">
+        <img src="/ONDC/logo.svg" alt="" width="40" height="40">
+        <div>
+          <strong>ONDC Network</strong>
+          <span id="brand-version">Setup wizard</span>
+        </div>
+      </div>
+      <ol id="steps" class="steps"></ol>
+      <div class="rail-foot">
+        <span class="lock" aria-hidden="true">●</span>
+        Runs only on this computer. Nothing leaves it except what you send to ONDC or an AI provider you choose.
+      </div>
+    </aside>
+
+    <main class="main">
+      <div id="view" class="view" aria-live="polite"></div>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/ONDC/wizard.js"></script>
+</body>
+</html>

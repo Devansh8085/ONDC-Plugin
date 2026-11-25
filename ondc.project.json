@@ -1,0 +1,48 @@
+{
+  "choices": {
+    "backend": "kalasathi-ecom-backend",
+    "website": "kalasathi-app",
+    "admin": "kalasathi-Website/admin-site",
+    "adminNav": "kalasathi-Website/admin-site/src/components/Dashboard/adminDashboardSidebar.tsx",
+    "adminRoutes": "kalasathi-Website/admin-site/src/route/adminRoutes.tsx",
+    "adminAccess": "kalasathi-Website/admin-site/src/route/dashboardAccess.tsx",
+    "adminApi": "kalasathi-Website/admin-site/src/api/admin.api.ts",
+    "backendEnv": "kalasathi-ecom-backend/.env",
+    "backendEntry": "kalasathi-ecom-backend/src/app.ts",
+    "dbConfig": "kalasathi-ecom-backend/src/lib/db.ts",
+    "auth": "kalasathi-ecom-backend/src/middleware/auth.middleware.ts",
+    "permissions": "kalasathi-ecom-backend/src/middleware/admin.middleware.ts"
+  },
+  "by": {
+    "backend": "ai",
+    "website": "ai",
+    "admin": "ai",
+    "adminNav": "ai",
+    "adminRoutes": "ai",
+    "adminAccess": "ai",
+    "adminApi": "ai",
+    "backendEnv": "ai",
+    "backendEntry": "ai",
+    "dbConfig": "ai",
+    "auth": "ai",
+    "permissions": "ai"
+  },
+  "ai": {
+    "summary": "This project features an Express and Prisma backend (`kalasathi-ecom-backend`), an Expo React Native customer front-end (`kalasathi-app`), and a dedicated React admin dashboard (`kalasathi-Website/admin-site`). A separate ONDC integration package (`kalasathi-ondc`) also exists alongside the primary shop backend.",
+    "notes": {
+      "backend": "Main Express API for the main e-commerce platform.",
+      "website": "Customer-facing application standard React Native/Expo app.",
+      "admin": "React application containing the administrator and seller management dashboard.",
+      "adminNav": "Sidebar navigation component for the admin panel.",
+      "adminRoutes": "Defines routes for admin features and pages.",
+      "adminAccess": "Controls access guards and permissions for dashboard routes.",
+      "adminApi": "API client module handling admin panel HTTP requests.",
+      "backendEnv": "Environment variable file for the main backend API.",
+      "backendEntry": "Express server application setup and middleware mounting point.",
+      "dbConfig": "Database connection and client initialization configuration.",
+      "auth": "Authentication middleware verifying tokens and user sessions.",
+      "permissions": "Middleware enforcing administrator roles and permissions."
+    },
+    "dropped": []
+  }
+}
