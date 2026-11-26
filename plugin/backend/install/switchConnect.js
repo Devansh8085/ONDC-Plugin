@@ -71,7 +71,7 @@ const analyse = async ({ provider, apiKey, model } = {}) => {
   let connection;
   if (schema.connector === 'mapping') {
     connection = { kind: 'mapping', saved: true, ready: schema.mapping.ok, mapping: readSavedMapping(), errors: schema.mapping.errors };
-  } else if (schema.totals.blocking === 0) {
+  } else if (schema.connector === 'native' && schema.totals.blocking === 0) {
     connection = { kind: 'native', saved: true, ready: true };
   } else if (ai.available) {
     const d = await mappingSvc.draft({ provider, apiKey, model });

@@ -20,6 +20,7 @@ const { createHash } = require('crypto');
 const { settings } = require('./config');
 const { pool } = require('./db');
 const { getConnector } = require('./connector');
+const { notWebsite } = require('./tables');
 
 const SINGLE_ID = 'P1';
 const CACHE_MS = 10000;
@@ -109,7 +110,7 @@ const invalidate = () => { cache = null; require('./catalog').invalidateCatalog(
 const list = async (connector = getConnector()) => {
   if (!isMulti(connector)) return [];
   if (cache && cache.connector === connector && Date.now() - cache.at < CACHE_MS) return cache.list;
-  const [rows, [on]] = await Promise.all([connector.listProviders(), pool.query('SELECT provider_key FROM ondc_plugin_providers WHERE is_active = 1')]);
+  const [rows, [on]] = await Promise.all([connector.listProviders(), pool.query('SELECT provider_key FROM ondcp_providers WHERE is_active = 1')]);
   const active = new Set(on.map((r) => String(r.provider_key)));
   const out = rows.map((r) => shape(r, active.has(String(r.key))));
   cache = { connector, at: Date.now(), list: out };
@@ -151,7 +152,7 @@ const setActive = async (keys, active) => {
   const known = new Set((await list()).map((p) => p.key));
   const wanted = [...new Set(keys.map(String))].filter((k) => known.has(k));
   for (const k of wanted) {
-    await pool.query('INSERT INTO ondc_plugin_providers (provider_key, is_active) VALUES (?, ?) ON DUPLICATE KEY UPDATE is_active = VALUES(is_active)', [k, active ? 1 : 0]);
+    await pool.query('INSERT INTO ondcp_providers (provider_key, is_active) VALUES (?, ?) ON DUPLICATE KEY UPDATE is_active = VALUES(is_active)', [k, active ? 1 : 0]);
   }
   const before = new Map((await list()).map((p) => [p.key, usable(p)]));
   invalidate();
@@ -217,7 +218,7 @@ const suggest = (mapping, schema) => {
   const section = { table, key: 'id', productKey: link, filter: filterIn(cols), fields, joins: [] };
   // the seller's address, when it is kept in a table of its own
   if (!fields.pincode) {
-    const place = [...schema].find(([t, c]) => t !== mapping.products.table && !/^(ondc_|plugin_|order)/.test(t) && c.has(link) && [...c.keys()].some((x) => FIELD_NAMES.pincode.test(x)) && [...c.keys()].some((x) => FIELD_NAMES.city.test(x)));
+    const place = [...schema].find(([t, c]) => t !== mapping.products.table && !notWebsite(t) && !/^order/.test(t) && c.has(link) && [...c.keys()].some((x) => FIELD_NAMES.pincode.test(x)) && [...c.keys()].some((x) => FIELD_NAMES.city.test(x)));
     if (place) section.joins.push({ table: place[0], column: link, parent: 'id', filter: filterIn(place[1]), orderBy: place[1].has('id') ? 'id' : undefined, required: false, fields: fieldsIn(place[1], { ...fields, name: 1 }) });
   }
   // the owner's approval and tax details

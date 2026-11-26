@@ -123,7 +123,7 @@ export function OndcProvidersPage() {
       {data && !data.multi && (
         <Note tone="info">
           All products are published under one provider, from the plugin settings.
-          {data.can_map ? ' If your website has several sellers, press Set up sellers.' : ' Several sellers need a data mapping (Settings → Run setup again → MetaConsole Switch).'}
+          {data.can_map ? ' If your website has several sellers, press Set up sellers.' : ' Several sellers need a data mapping (Switch → MetaConsole AI → Data mapping).'}
         </Note>
       )}
       {data?.multi && data.unassigned > 0 && <Note tone="warn">{data.unassigned} product(s) belong to a seller that is missing, inactive or not approved, so they are not published.</Note>}

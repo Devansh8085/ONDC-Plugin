@@ -58,7 +58,7 @@ const COURIER_TO_ONDC = {
 };
 
 /**
- * Chaapakhana `orders.status` -> ONDC fulfilment state. The workshop stages
+ * Native `orders.status` -> ONDC fulfilment state. The workshop stages
  * (confirmed, processing_at_workshop) are all still Pending to the network: the
  * parcel does not exist yet. `returned` is a delivered order whose goods came
  * back; the return itself is told through on_update, not the delivery leg.
@@ -228,7 +228,7 @@ const save = async (order, updatedAt = null) => {
   try {
     await orderRepo.saveOrder(order);
     if (updatedAt && updatedAt !== order.updated_at) {
-      await query('UPDATE ondc_orders SET updated_at = ? WHERE order_id = ?', [updatedAt, order.order_id]);
+      await query('UPDATE ondcp_orders SET updated_at = ? WHERE order_id = ?', [updatedAt, order.order_id]);
       order.updated_at = updatedAt;
     }
     return true;
@@ -708,7 +708,7 @@ const trackingRefusal = async (message, inbound = null) => {
   if (!order) return notFound(orderId);
   const ship = await shipment(order);
   if (!(ship && ship.waybill)) {
-    // Kept from the MP Heritage node: with tracking switched on, a parcel not yet
+    // Kept from the the earlier ONDC node node: with tracking switched on, a parcel not yet
     // booked still gets an on_track (pointing at our order page) so a test flow
     // can continue through the track step.
     console.log(`[ondc.track] no shipment for ${orderId}; answering with the store tracking page`);

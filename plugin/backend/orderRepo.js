@@ -1,5 +1,5 @@
 /**
- * ondc_orders as plain objects.
+ * ondcp_orders as plain objects.
  *
  * The Python node passed SQLAlchemy rows around and mutated them in place. Here an
  * order is a plain object with its JSON columns already parsed; change fields on
@@ -24,18 +24,18 @@ const hydrate = (row) => {
 };
 
 const findOrder = async (orderId) =>
-  hydrate(await one('SELECT * FROM ondc_orders WHERE order_id = ?', [String(orderId || '')]));
+  hydrate(await one('SELECT * FROM ondcp_orders WHERE order_id = ?', [String(orderId || '')]));
 
 const findOrderByLocalId = async (localOrderId) =>
-  hydrate(await one('SELECT * FROM ondc_orders WHERE local_order_id = ? ORDER BY created_at DESC LIMIT 1', [localOrderId]));
+  hydrate(await one('SELECT * FROM ondcp_orders WHERE local_order_id = ? ORDER BY created_at DESC LIMIT 1', [localOrderId]));
 
 const findOrderByTransaction = async (transactionId) =>
-  hydrate(await one('SELECT * FROM ondc_orders WHERE transaction_id = ? ORDER BY created_at DESC LIMIT 1', [transactionId]));
+  hydrate(await one('SELECT * FROM ondcp_orders WHERE transaction_id = ? ORDER BY created_at DESC LIMIT 1', [transactionId]));
 
 const listOrders = async ({ limit = 200, offset = 0, state = null } = {}) => {
   const where = state ? 'WHERE state = ?' : '';
   const params = state ? [state, Number(limit), Number(offset)] : [Number(limit), Number(offset)];
-  const rows = await all(`SELECT * FROM ondc_orders ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`, params);
+  const rows = await all(`SELECT * FROM ondcp_orders ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`, params);
   return rows.map(hydrate);
 };
 
@@ -48,7 +48,7 @@ const saveOrder = async (order) => {
   const cols = ['order_id', ...MUTABLE_COLUMNS, 'created_at', 'updated_at'];
   const updates = [...MUTABLE_COLUMNS, 'updated_at'].map((c) => `\`${c}\` = VALUES(\`${c}\`)`).join(', ');
   await query(
-    `INSERT INTO ondc_orders (${cols.map((c) => `\`${c}\``).join(', ')})
+    `INSERT INTO ondcp_orders (${cols.map((c) => `\`${c}\``).join(', ')})
      VALUES (${cols.map(() => '?').join(', ')})
      ON DUPLICATE KEY UPDATE ${updates}`,
     [order.order_id, ...values, order.created_at, order.updated_at],

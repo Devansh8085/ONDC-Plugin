@@ -9,7 +9,7 @@
  *          uniqueness, generated columns).
  *
  * Tables marked optional only power the admin ONDC order-detail screen, not the protocol.
- * The plugin's own tables (ondc_*) come from ../migrations and are checked separately.
+ * Only for the native layout (ONDC_CONNECTOR=native). The plugin's own tables (ondcp_*) come from ../migrations.
  * A site connected through ondc.mapping.json is checked against its mapping instead (connector/validate.js).
  */
 const ORDER_STATUSES = ['pending', 'confirmed', 'processing_at_workshop', 'packed', 'shipped', 'out_for_delivery', 'delivered', 'cancelled', 'returned'];
@@ -24,7 +24,7 @@ const TABLES = [
       'product_weight', 'product_length', 'product_width', 'product_height', 'material', 'fabric', 'gender', 'size_chart_url',
       'manufacturing_date', 'rating_average', 'packer_name', 'packer_address', 'manufacturer_name', 'manufacturer_address',
       'country_of_origin', 'created_at', 'updated_at'],
-    rules: [{ column: 'ondc_domain', note: 'Must exist before the plugin migration runs (it adds ondc_enabled AFTER ondc_domain).' }]
+    rules: [{ column: 'ondc_domain', note: 'The native layout keeps ONDC on/off and details on products (ondc_domain, ondc_enabled, ondc_metadata).' }]
   },
   {
     name: 'product_variants',
@@ -109,8 +109,9 @@ const TABLES = [
   }
 ];
 
-/** Tables and columns the plugin's own migrations create. */
-const PLUGIN_TABLES = ['ondc_transactions', 'ondc_messages', 'ondc_bap_controls', 'ondc_orders', 'ondc_issues', 'ondc_issue_actions', 'ondc_ratings', 'ondc_settlements', 'ondc_catalog_rejections', 'ondc_plugin_state', 'ondc_product_settings', 'ondc_order_links', 'ondc_plugin_providers', 'ondc_switch_usage'];
+/** Tables the plugin's own migrations create. */
+const PLUGIN_TABLES = require('../tables').NAMES; // eslint-disable-line global-require
+/** Columns the native layout needs on products. The plugin never adds them: such a site already has them. */
 const PLUGIN_COLUMNS = [['products', 'ondc_enabled'], ['products', 'ondc_metadata']];
 
 module.exports = { TABLES, PLUGIN_TABLES, PLUGIN_COLUMNS };

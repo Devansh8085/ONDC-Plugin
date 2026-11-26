@@ -17,7 +17,7 @@ import { OndcSettingsPage } from './OndcSettingsPage';
 import { ONDC_BASE } from './constants';
 
 /*
- * ONDC operator console — the admin side of the ONDC network node (ported from MP Heritage's
+ * ONDC operator console — the admin side of the ONDC network node (ported from the earlier ONDC node's
  * /ondc portal). Every page sits under /admin/ondc and inside the admin panel's own sidebar
  * ("ONDC network" group); access is the `ondc` permission (the `ondc_ops` role has it).
  *

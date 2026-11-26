@@ -339,7 +339,7 @@ const assertOnlyTestData = async (payload) => {
     if (order && !identity.isTestBap(order.bap_id)) throw new WorkbenchError(403, `Order ${id} is a real order. The Workbench will not touch it.`);
   }
   for (const id of issueIds) {
-    const issue = await one('SELECT bap_id FROM ondc_issues WHERE issue_id = ?', [id]);
+    const issue = await one('SELECT bap_id FROM ondcp_issues WHERE issue_id = ?', [id]);
     if (issue && !identity.isTestBap(issue.bap_id)) throw new WorkbenchError(403, `Issue ${id} is a real complaint. The Workbench will not touch it.`);
   }
 };
@@ -428,7 +428,7 @@ const triggerSeller = async (s, action) => {
     return;
   }
   if (action.startsWith('issue:')) {
-    const row = await one('SELECT issue_id FROM ondc_issues WHERE transaction_id = ? AND bap_id = ? ORDER BY created_at DESC LIMIT 1', [s.transaction_id, identity.testBapId()]);
+    const row = await one('SELECT issue_id FROM ondcp_issues WHERE transaction_id = ? AND bap_id = ? ORDER BY created_at DESC LIMIT 1', [s.transaction_id, identity.testBapId()]);
     if (!row) throw new WorkbenchError(422, 'The test issue was not created');
     const name = action.slice(6);
     await admin.issueAction({

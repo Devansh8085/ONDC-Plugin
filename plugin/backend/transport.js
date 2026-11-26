@@ -40,7 +40,7 @@ const record = async (inbound, action, status, { payload = null, errorCode = nul
     const ts = now();
 
     await query(
-      `INSERT INTO ondc_transactions
+      `INSERT INTO ondcp_transactions
          (transaction_id, message_id, bap_id, bap_uri, domain, city, action, status, error_code, error_message, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE message_id = VALUES(message_id), bap_id = VALUES(bap_id), bap_uri = VALUES(bap_uri),
@@ -51,7 +51,7 @@ const record = async (inbound, action, status, { payload = null, errorCode = nul
     );
 
     await query(
-      `INSERT INTO ondc_messages (transaction_id, message_id, action, direction, response_ack, response_error, error_code, response_ms, provider_id, payload, created_at)
+      `INSERT INTO ondcp_messages (transaction_id, message_id, action, direction, response_ack, response_error, error_code, response_ms, provider_id, payload, created_at)
        VALUES (?, ?, ?, 'BAP', ?, ?, ?, ?, ?, ?, ?)`,
       [transactionId, c.message_id || null, action, status || null, errorMessage ? String(errorMessage).slice(0, 500) : null,
         errorCode ? String(errorCode).slice(0, 32) : null, ms, providerOf(payload), toJson(payload), ts],
@@ -60,7 +60,7 @@ const record = async (inbound, action, status, { payload = null, errorCode = nul
     // Track every buyer app we see, so the console can govern them.
     if (c.bap_id) {
       await query(
-        `INSERT INTO ondc_bap_controls (bap_id, bap_uri, first_seen_at, last_seen_at, updated_at)
+        `INSERT INTO ondcp_bap_controls (bap_id, bap_uri, first_seen_at, last_seen_at, updated_at)
          VALUES (?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE bap_uri = VALUES(bap_uri), last_seen_at = VALUES(last_seen_at)`,
         [c.bap_id, c.bap_uri || null, ts, ts, ts],
@@ -116,12 +116,12 @@ const recordOutbound = async (transactionId, action, payload, httpStatus, respon
     // search is being rejected and nobody noticed".
     if (verdict === 'NACK' && action === 'on_search' && err) {
       await query(
-        'INSERT INTO ondc_catalog_rejections (bap_id, reason, resolved, created_at) VALUES (?, ?, 0, ?)',
+        'INSERT INTO ondcp_catalog_rejections (bap_id, reason, resolved, created_at) VALUES (?, ?, 0, ?)',
         [payload?.context?.bap_id || null, err, ts],
       );
     }
     await query(
-      `INSERT INTO ondc_messages
+      `INSERT INTO ondcp_messages
          (transaction_id, message_id, action, direction, http_status, response_ack, response_error, error_code, response_ms, provider_id, payload, created_at)
        VALUES (?, ?, ?, 'BPP', ?, ?, ?, ?, ?, ?, ?, ?)`,
       [transactionId || '', payload?.context?.message_id || null, action, httpStatus, verdict, err, errorCodeOf(responseBody, payload), ms, providerOf(payload), toJson(payload), ts],
@@ -265,7 +265,7 @@ const inheritQuote = (transactionId, order) => {
 const isBlocked = async (bapId) => {
   if (!bapId) return false;
   try {
-    const row = await one('SELECT is_blocked FROM ondc_bap_controls WHERE bap_id = ?', [bapId]);
+    const row = await one('SELECT is_blocked FROM ondcp_bap_controls WHERE bap_id = ?', [bapId]);
     return Boolean(row && Number(row.is_blocked));
   } catch {
     return false;

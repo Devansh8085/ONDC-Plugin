@@ -1,6 +1,6 @@
 /**
  * Native connector — the website's tables read and written directly, for sites built on the
- * Chaapakhana schema (products / product_variants / inventory_stock / orders …, see
+ * fixed native schema (products / product_variants / inventory_stock / orders …, see
  * install/schemaSpec.js). This is the SQL the plugin always ran, moved here unchanged so every
  * host-table access goes through one module.
  *

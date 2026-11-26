@@ -2,17 +2,15 @@
 -- Migration: ONDC seller node (Beckn 1.2.5 retail + IGM 2.0.0 + RSF)
 -- Date: 2026-10-22
 --
--- Ported from the MP Heritage ONDC node. Adds:
---   • ondc_transactions        one row per transaction_id (what we answered)
---   • ondc_messages            every inbound request and outbound callback payload
---   • ondc_bap_controls        per-buyer-app governance (block / terms accepted)
---   • ondc_orders              ONDC order + agreed terms, linked to `orders`
---   • ondc_issues / _actions   IGM complaints and their action history
---   • ondc_ratings             /rating feedback
---   • ondc_settlements         RSF settlement + /recon agreement
---   • ondc_catalog_rejections  items the network refused, with the reason
---   • products.ondc_enabled    publish a product on ONDC or not
---   • products.ondc_metadata   per-product ONDC attribute overrides (JSON)
+-- Ported from the the earlier ONDC node ONDC node. Adds:
+--   • ondcp_transactions        one row per transaction_id (what we answered)
+--   • ondcp_messages            every inbound request and outbound callback payload
+--   • ondcp_bap_controls        per-buyer-app governance (block / terms accepted)
+--   • ondcp_orders              ONDC order + agreed terms, linked to `orders`
+--   • ondcp_issues / _actions   IGM complaints and their action history
+--   • ondcp_ratings             /rating feedback
+--   • ondcp_settlements         RSF settlement + /recon agreement
+--   • ondcp_catalog_rejections  items the network refused, with the reason
 --
 -- Timestamps inside ONDC tables are ISO-8601 UTC strings (VARCHAR(40)), exactly as
 -- they travel on the wire. Amounts are in paise (INT).
@@ -21,34 +19,10 @@
 -- untouched; nothing reads them any more.
 -- ============================================================================
 
--- The products columns are added only on a site with the native layout (products.ondc_domain);
--- a site connected through ondc.mapping.json keeps these in ondc_product_settings instead.
+-- The website's own tables are never changed here. Which products are on ONDC, and their ONDC details,
+-- are kept in ondcp_product_settings (003).
 
-SET @sql := IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'
-                  AND COLUMN_NAME = 'ondc_domain') = 1 AND (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'
-                  AND COLUMN_NAME = 'ondc_enabled') = 0,
-            'ALTER TABLE `products` ADD COLUMN `ondc_enabled` TINYINT(1) NOT NULL DEFAULT 1 AFTER `ondc_domain`', 'SELECT 1');
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
-
-SET @sql := IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'
-                  AND COLUMN_NAME = 'ondc_enabled') = 1 AND (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'
-                  AND COLUMN_NAME = 'ondc_metadata') = 0,
-            'ALTER TABLE `products` ADD COLUMN `ondc_metadata` JSON NULL AFTER `ondc_enabled`', 'SELECT 1');
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
-
-SET @sql := IF((SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'
-                  AND COLUMN_NAME = 'ondc_enabled') = 1 AND (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
-                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products'
-                  AND INDEX_NAME = 'idx_prod_ondc_enabled') = 0,
-            'ALTER TABLE `products` ADD INDEX `idx_prod_ondc_enabled` (`ondc_enabled`)', 'SELECT 1');
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
-
-CREATE TABLE IF NOT EXISTS `ondc_transactions` (
+CREATE TABLE IF NOT EXISTS `ondcp_transactions` (
     `transaction_id` VARCHAR(128) NOT NULL PRIMARY KEY,
     `message_id` VARCHAR(128) NULL,
     `bap_id` VARCHAR(128) NULL,
@@ -68,7 +42,7 @@ CREATE TABLE IF NOT EXISTS `ondc_transactions` (
     INDEX `idx_otx_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `ondc_messages` (
+CREATE TABLE IF NOT EXISTS `ondcp_messages` (
     `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `transaction_id` VARCHAR(128) NOT NULL,
     `message_id` VARCHAR(128) NULL,
@@ -86,7 +60,7 @@ CREATE TABLE IF NOT EXISTS `ondc_messages` (
     INDEX `idx_omsg_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `ondc_bap_controls` (
+CREATE TABLE IF NOT EXISTS `ondcp_bap_controls` (
     `bap_id` VARCHAR(128) NOT NULL PRIMARY KEY,
     `bap_uri` VARCHAR(255) NULL,
     `is_blocked` TINYINT(1) NOT NULL DEFAULT 0,
@@ -99,7 +73,7 @@ CREATE TABLE IF NOT EXISTS `ondc_bap_controls` (
     INDEX `idx_obap_seen` (`last_seen_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `ondc_orders` (
+CREATE TABLE IF NOT EXISTS `ondcp_orders` (
     `order_id` VARCHAR(128) NOT NULL PRIMARY KEY,        -- the id we put on the network
     `transaction_id` VARCHAR(128) NOT NULL,
     `local_order_id` BIGINT UNSIGNED NULL,               -- orders.id
@@ -135,7 +109,7 @@ CREATE TABLE IF NOT EXISTS `ondc_orders` (
     INDEX `idx_oord_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `ondc_issues` (
+CREATE TABLE IF NOT EXISTS `ondcp_issues` (
     `issue_id` VARCHAR(128) NOT NULL PRIMARY KEY,
     `transaction_id` VARCHAR(128) NULL,
     `order_id` VARCHAR(128) NULL,
@@ -175,7 +149,7 @@ CREATE TABLE IF NOT EXISTS `ondc_issues` (
     INDEX `idx_oiss_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `ondc_issue_actions` (
+CREATE TABLE IF NOT EXISTS `ondcp_issue_actions` (
     `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `issue_id` VARCHAR(128) NOT NULL,
     `actor` VARCHAR(16) NOT NULL DEFAULT 'SELLER',       -- BUYER | SELLER
@@ -198,7 +172,7 @@ CREATE TABLE IF NOT EXISTS `ondc_issue_actions` (
     INDEX `idx_oia_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `ondc_ratings` (
+CREATE TABLE IF NOT EXISTS `ondcp_ratings` (
     `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `rating_category` VARCHAR(32) NOT NULL,              -- Order | Fulfillment | Provider | Item | Agent
     `subject_id` VARCHAR(128) NOT NULL,
@@ -214,7 +188,7 @@ CREATE TABLE IF NOT EXISTS `ondc_ratings` (
     INDEX `idx_orat_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `ondc_settlements` (
+CREATE TABLE IF NOT EXISTS `ondcp_settlements` (
     `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `order_id` VARCHAR(128) NOT NULL,
     `transaction_id` VARCHAR(128) NULL,
@@ -235,7 +209,7 @@ CREATE TABLE IF NOT EXISTS `ondc_settlements` (
     INDEX `idx_oset_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `ondc_catalog_rejections` (
+CREATE TABLE IF NOT EXISTS `ondcp_catalog_rejections` (
     `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `product_id` VARCHAR(191) NULL,
     `item_id` VARCHAR(128) NULL,

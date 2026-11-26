@@ -23,7 +23,7 @@
  * "resolved" closes a grievance nobody read. (ONDC_IGM_AUTO_RESOLVE only delivers
  * an option a human already offered and the buyer accepted.)
  *
- * Issues are plain objects (one ondc_issues row, JSON columns parsed). Mutate and
+ * Issues are plain objects (one ondcp_issues row, JSON columns parsed). Mutate and
  * call saveIssue(); every helper here that changes an issue saves it.
  */
 const { settings, defaultDomain } = require('./config');
@@ -124,7 +124,7 @@ function categoryOf(code) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Repository: ondc_issues / ondc_issue_actions
+// Repository: ondcp_issues / ondcp_issue_actions
 // ─────────────────────────────────────────────────────────────────────────────
 
 const ISSUE_JSON_COLUMNS = ['issue_images', 'item_ids', 'refs', 'actors', 'descriptor', 'resolutions', 'context'];
@@ -148,7 +148,7 @@ const hydrateIssue = (row) => {
 
 async function findIssue(issueId) {
   if (!issueId) return null;
-  return hydrateIssue(await one('SELECT * FROM ondc_issues WHERE issue_id = ?', [String(issueId)]));
+  return hydrateIssue(await one('SELECT * FROM ondcp_issues WHERE issue_id = ?', [String(issueId)]));
 }
 
 /** Insert or update every column of an issue object. */
@@ -161,7 +161,7 @@ async function saveIssue(issue) {
   const cols = ['issue_id', ...ISSUE_COLUMNS, 'created_at', 'updated_at'];
   const updates = [...ISSUE_COLUMNS, 'updated_at'].map((c) => `\`${c}\` = VALUES(\`${c}\`)`).join(', ');
   await query(
-    `INSERT INTO ondc_issues (${cols.map((c) => `\`${c}\``).join(', ')})
+    `INSERT INTO ondcp_issues (${cols.map((c) => `\`${c}\``).join(', ')})
      VALUES (${cols.map(() => '?').join(', ')})
      ON DUPLICATE KEY UPDATE ${updates}`,
     [issue.issue_id, ...values, issue.created_at, issue.updated_at],
@@ -171,7 +171,7 @@ async function saveIssue(issue) {
 
 /** The whole action log for an issue, oldest first. */
 async function listIssueActions(issueId) {
-  const rows = await all('SELECT * FROM ondc_issue_actions WHERE issue_id = ? ORDER BY id', [String(issueId || '')]);
+  const rows = await all('SELECT * FROM ondcp_issue_actions WHERE issue_id = ? ORDER BY id', [String(issueId || '')]);
   return rows.map((row) => {
     const out = { ...row };
     for (const col of ACTION_JSON_COLUMNS) out[col] = json(row[col], null);
@@ -320,7 +320,7 @@ const RESOLUTION_CODES = ['REFUND', 'REPLACEMENT', 'RESOLVED_WITHOUT_ACTION', 'N
  * current message that are not stored (entries the buyer app attributes to us).
  */
 const nextActionId = async (issueId, name = null, reserved = []) => {
-  const rows = await all('SELECT action_id FROM ondc_issue_actions WHERE issue_id = ?', [issueId]);
+  const rows = await all('SELECT action_id FROM ondcp_issue_actions WHERE issue_id = ?', [issueId]);
   let highest = 0;
   for (const value of [...rows.map((r) => r.action_id), ...(reserved || [])]) {
     const match = /^A(\d+)(?:_\d+)?$/.exec(String(value ?? ''));
@@ -344,7 +344,7 @@ async function recordAction(issue, code, {
   try {
     const newId = actionId || await nextActionId(issue.issue_id, name, [...(issue._foreignActionIds || [])]);
     await query(
-      `INSERT INTO ondc_issue_actions
+      `INSERT INTO ondcp_issue_actions
          (issue_id, actor, action, action_id, ref_id, ref_type, name, short_desc, action_by, actor_name,
           images, media, tags, updated_by, cascaded_level, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?)`,
@@ -863,7 +863,7 @@ const absorbActions = async (issue, raw) => {
   let seen;
   try {
     const rows = await all(
-      "SELECT action_id, action FROM ondc_issue_actions WHERE issue_id = ? AND actor = 'BUYER'",
+      "SELECT action_id, action FROM ondcp_issue_actions WHERE issue_id = ? AND actor = 'BUYER'",
       [issue.issue_id],
     );
     seen = new Set(rows.map((r) => key(r.action_id, r.action)));
@@ -1073,7 +1073,7 @@ const nextQuestionName = async (issue) => {
   let asked = 0;
   try {
     const row = await one(
-      "SELECT COUNT(*) AS n FROM ondc_issue_actions WHERE issue_id = ? AND action = 'INFO_REQUESTED'",
+      "SELECT COUNT(*) AS n FROM ondcp_issue_actions WHERE issue_id = ? AND action = 'INFO_REQUESTED'",
       [issue.issue_id],
     );
     asked = Number(row?.n || 0);

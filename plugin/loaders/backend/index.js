@@ -4,7 +4,7 @@
  * and it's gone; the rest of the backend only talks to plugins through this file.
  *
  * A plugin folder has:
- *   manifest.js   plain data, no requires: { key, name, permissions: [...], migrations: 'migrations' }
+ *   manifest.js   plain data, no requires: { key, name, permissions: [...], migrations: 'migrations', migrator?: 'install/migrate.js' }
  *   index.js      { register(app, { on, emit, migrate }) } — mounts its routes, subscribes to host events
  *   host.js       its bridge to this website (db, auth, services); the only file to adapt per site
  *   migrations/   *.sql, applied once each, in name order
@@ -92,7 +92,7 @@ const statements = (sql) => {
   return out.filter((s) => s && !/^USE\s/i.test(s));
 };
 
-/** Apply each plugin SQL file not yet recorded in plugin_migrations, on one connection (session variables). Resolves to the files applied. */
+/** Apply each plugin SQL file not yet recorded (in plugin_migrations, or the plugin's own `migrator`), on one connection (session variables). Resolves to the files applied. */
 const migrate = async (plugin, pool) => {
   const dir = plugin.migrations && path.join(plugin.dir, plugin.migrations);
   if (!dir || !fs.existsSync(dir)) return [];
@@ -102,6 +102,14 @@ const migrate = async (plugin, pool) => {
 
   const conn = await pool.getConnection();
   try {
+    // a plugin may bring its own migration rules (its own records table, renames, safety checks)
+    if (plugin.migrator) {
+      const { applied } = await require(path.join(plugin.dir, plugin.migrator)).run(conn, {
+        files, key: plugin.key, statements, read: (file) => fs.readFileSync(path.join(dir, file), 'utf8'),
+        log: (line) => console.log(`[plugins] ${plugin.key}: ${line}`),
+      });
+      return applied;
+    }
     await conn.query(`CREATE TABLE IF NOT EXISTS plugin_migrations (
       plugin VARCHAR(64) NOT NULL, file VARCHAR(191) NOT NULL,
       applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (plugin, file))`);

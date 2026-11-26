@@ -1,6 +1,6 @@
 /**
  * Registry onboarding: the two endpoints the ONDC registry calls while it
- * subscribes this node. (MP Heritage served these from its Caddy config; here
+ * subscribes this node. (the earlier ONDC node served these from its Caddy config; here
  * they live in Express so the node is self-contained.)
  *
  *   GET  /ondc-site-verification.html

@@ -58,6 +58,7 @@ module.exports = ({ migrate }) => {
     const [completed, fixes] = await Promise.all([getState('completed_at'), getState('schema_fixes')]);
     return {
       completed_at: completed,
+      // an admin (who may run setup and the admin-only console actions); the wizard itself closes once setup is finished
       can_setup: host.isAdmin(req),
       schema_fixes: json(fixes, []).length,
       ai: metaconsole.getAiStatus()
@@ -66,6 +67,20 @@ module.exports = ({ migrate }) => {
 
   // everything below changes or reveals server configuration
   router.use(requireRole('admin'));
+
+  // Once setup is finished the setup wizard is closed for good: its steps can no longer be run, so nobody can
+  // rewrite the settings, run SQL or reset the setup from the browser. The console's own Mapping page and the
+  // read-only checks stay open. To start again, uninstall (Settings → Uninstall ONDC) and install afresh.
+  const WIZARD_ONLY = new Set(['POST /env/template', 'POST /migrate', 'POST /ai/propose', 'POST /ai/models', 'POST /sql/check',
+    'POST /sql/apply', 'POST /switch/analyse', 'POST /switch/connect', 'POST /complete', 'POST /reset']);
+  router.use(async (req, res, next) => {
+    try {
+      if (!WIZARD_ONLY.has(`${req.method} ${req.path}`) || !(await getState('completed_at'))) return next();
+      return res.status(410).json({ success: false, code: 'setup_closed', message: 'Setup is finished, so the setup wizard is closed. Change settings in the plugin .env, and how your tables are read on Switch → MetaConsole AI → Data mapping.' });
+    } catch (err) {
+      return next(err);
+    }
+  });
 
   router.get('/ai/status', wrap(async () => metaconsole.getAiStatus()));
 

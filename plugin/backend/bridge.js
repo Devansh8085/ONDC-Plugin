@@ -111,7 +111,7 @@ const fromMapping = (m) => {
     images: m.images?.table ? { tables: [m.images.table], fields: [{ canonical: 'image_url', source: describe(m.images.url) }] }
       : m.products.fields?.image_url ? { tables: [m.products.table], fields: [{ canonical: 'image_url', source: describe(m.products.fields.image_url) }] } : null,
     categories: m.categories?.table ? { tables: [m.categories.table], fields: fieldsFrom(m.categories.fields) } : null,
-    // without a mapped ledger the connector keeps its stock moves in ondc_order_links alone
+    // without a mapped ledger the connector keeps its stock moves in ondcp_order_links alone
     ledger: st && st.ledger && st.ledger.table
       ? { tables: [st.ledger.table], fields: Object.entries(st.ledger.columns || {}).map(([canonical, source]) => ({ canonical, source: describe(source) })) } : null,
     orders: m.orders?.table ? { tables: [m.orders.table], fields: fieldsFrom(m.orders.columns) } : null,
@@ -141,20 +141,20 @@ const fromNative = (schema) => {
 
 // what each plugin-owned table is for, in plain words
 const PLUGIN_TABLE_PURPOSE = {
-  ondc_orders: 'ONDC order record (buyer app, quote, state)',
-  ondc_transactions: 'One row per ONDC conversation',
-  ondc_messages: 'Every signed request and callback (Request Monitor)',
-  ondc_bap_controls: 'Buyer apps seen, and which are blocked',
-  ondc_issues: 'Buyer complaints (IGM)',
-  ondc_issue_actions: 'Complaint history',
-  ondc_ratings: 'Ratings from buyers',
-  ondc_settlements: 'Money owed by the network',
-  ondc_catalog_rejections: 'Items buyer apps rejected',
-  ondc_plugin_state: 'Setup state',
-  ondc_product_settings: 'ONDC on/off per product (mapped sites)',
-  ondc_order_links: 'ONDC order → your order, with the stock it took (mapped sites)',
-  ondc_switch_usage: 'How much ONDC uses each part, per hour',
-  ondc_plugin_providers: 'Which sellers are on (multi-vendor sites)'
+  ondcp_orders: 'ONDC order record (buyer app, quote, state)',
+  ondcp_transactions: 'One row per ONDC conversation',
+  ondcp_messages: 'Every signed request and callback (Request Monitor)',
+  ondcp_bap_controls: 'Buyer apps seen, and which are blocked',
+  ondcp_issues: 'Buyer complaints (IGM)',
+  ondcp_issue_actions: 'Complaint history',
+  ondcp_ratings: 'Ratings from buyers',
+  ondcp_settlements: 'Money owed by the network',
+  ondcp_catalog_rejections: 'Items buyer apps rejected',
+  ondcp_state: 'Setup state',
+  ondcp_product_settings: 'ONDC on/off per product (mapped sites)',
+  ondcp_order_links: 'ONDC order → your order, with the stock it took (mapped sites)',
+  ondcp_switch_usage: 'How much ONDC uses each part, per hour',
+  ondcp_providers: 'Which sellers are on (multi-vendor sites)'
 };
 
 const SOFT_LABEL = (t, cols) => `${t}: ${cols.slice(0, 6).join(', ')}${cols.length > 6 ? ` +${cols.length - 6} more` : ''}`;
@@ -182,6 +182,8 @@ const story = async ({ connector, website, schema, catalogRows }) => {
   if (connector.name === 'native') {
     const cols = PLUGIN_COLUMNS.filter(([t, c]) => schema.get(t)?.has(c)).map(([t, c]) => `${t}.${c}`);
     if (cols.length) added.push({ label: 'ONDC columns on your products', items: cols, detail: 'Turn a product on or off for ONDC, and keep per-product ONDC attributes. Your website ignores them.' });
+  } else if (connector.name === 'none') {
+    added.push({ label: 'Not connected yet', items: [], detail: 'The plugin has not read or written any of your tables. Connect them in ONDC → Setup (data mapping).' });
   } else {
     added.push({ label: 'Data mapping', items: [...new Set(website.filter((w) => w.connected).flatMap((w) => w.tables))], detail: 'ondc.mapping.json tells the switch where your data lives. Your tables were not changed.' });
   }
@@ -218,18 +220,18 @@ const story = async ({ connector, website, schema, catalogRows }) => {
   // what the switch is doing, per operation, with live numbers
   const skus = offered.reduce((s, r) => s + (r.product.variants || []).filter((v) => Number(v.is_active)).length, 0);
   const units = offered.reduce((s, r) => s + (r.product.variants || []).reduce((u, v) => u + (Number(v.stock) || 0), 0), 0);
-  const [[orders]] = await pool.query('SELECT COUNT(*) AS n, SUM(local_order_id IS NOT NULL) AS linked FROM ondc_orders').catch(() => [[{ n: 0, linked: 0 }]]);
+  const [[orders]] = await pool.query('SELECT COUNT(*) AS n, SUM(local_order_id IS NOT NULL) AS linked FROM ondcp_orders').catch(() => [[{ n: 0, linked: 0 }]]);
   let restocked = 0;
   if (connector.name === 'native') {
     const [[r]] = await pool.query("SELECT COUNT(DISTINCT reference_order_id) AS n FROM inventory_transactions WHERE transaction_type = 'return_restock' AND notes LIKE 'ONDC order %'").catch(() => [[{ n: 0 }]]);
     restocked = Number(r.n || 0);
   } else {
-    const [[r]] = await pool.query('SELECT COUNT(*) AS n FROM ondc_order_links WHERE restocked_at IS NOT NULL').catch(() => [[{ n: 0 }]]);
+    const [[r]] = await pool.query('SELECT COUNT(*) AS n FROM ondcp_order_links WHERE restocked_at IS NOT NULL').catch(() => [[{ n: 0 }]]);
     restocked = Number(r.n || 0);
   }
   let tracked = 0;
   if (connector.name === 'native' && schema.has('logistics_shipments')) {
-    const [[r]] = await pool.query('SELECT COUNT(*) AS n FROM logistics_shipments s JOIN ondc_orders o ON o.local_order_id = s.order_id').catch(() => [[{ n: 0 }]]);
+    const [[r]] = await pool.query('SELECT COUNT(*) AS n FROM logistics_shipments s JOIN ondcp_orders o ON o.local_order_id = s.order_id').catch(() => [[{ n: 0 }]]);
     tracked = Number(r.n || 0);
   }
   const linked = Number(orders.linked || 0);
@@ -248,17 +250,24 @@ const story = async ({ connector, website, schema, catalogRows }) => {
   return { had, added, missing, doing, counts: { offered: offered.length, publishable: publishable.length, orders: Number(orders.n || 0), linked } };
 };
 
+/** Which website tables hold each part. Not connected yet: none. */
+const partsOf = (connector, schema) => {
+  if (connector.name === 'mapping') return fromMapping(connector.mapping);
+  if (connector.name === 'native') return fromNative(schema);
+  return {};
+};
+
 /** The existing tables the connector reads or writes. */
 const tablesInUse = async (connector, schema = null) => {
   const s = schema || await loadSchema(pool);
-  const byEntity = connector.name === 'mapping' ? fromMapping(connector.mapping) : fromNative(s);
+  const byEntity = partsOf(connector, s);
   return [...new Set(Object.values(byEntity).filter(Boolean).flatMap((e) => e.tables).filter((t) => t && s.has(t)))];
 };
 
 const bridge = async ({ catalogRows } = {}) => {
   const connector = getConnector();
   const schema = await loadSchema(pool);
-  const byEntity = connector.name === 'mapping' ? fromMapping(connector.mapping) : fromNative(schema);
+  const byEntity = partsOf(connector, schema);
 
   // rows per table (only tables that exist, so every name in the query is a real table)
   const tables = [...new Set(Object.values(byEntity).filter(Boolean).flatMap((e) => e.tables).filter((t) => t && schema.has(t)))];
@@ -279,14 +288,14 @@ const bridge = async ({ catalogRows } = {}) => {
       rows: e && e.tables[0] in rows ? rows[e.tables[0]] : null,
       fields: e ? e.fields : [],
       note: e?.note || (connected ? null : id === 'ledger' && connector.name === 'mapping'
-        ? 'Kept by the plugin itself (ondc_order_links): every stock move an order makes, so a cancel restores exactly that'
+        ? 'Kept by the plugin itself (ondcp_order_links): every stock move an order makes, so a cancel restores exactly that'
         : 'Not connected: the switch skips this part')
     };
   });
 
   const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const counts = Object.fromEntries((await all(
-    'SELECT action, COUNT(*) AS n FROM ondc_messages WHERE created_at >= ? GROUP BY action', [since],
+    'SELECT action, COUNT(*) AS n FROM ondcp_messages WHERE created_at >= ? GROUP BY action', [since],
   ).catch(() => [])).map((r) => [r.action, Number(r.n)]));
   const ondc = ONDC.map((n) => ({ ...n, messages_7d: n.calls.reduce((s, c) => s + (counts[c] || 0), 0) }));
 

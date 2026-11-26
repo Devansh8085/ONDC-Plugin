@@ -80,18 +80,18 @@ async function buildOnRating(message, inbound) {
     const storedValue = value !== null && value !== undefined ? String(value) : null;
     const feedback = isObj(msg.feedback_form) ? (msg.feedback_form.feedback ?? null) : null;
     const row = await one(
-      'SELECT id FROM ondc_ratings WHERE rating_category = ? AND subject_id = ? ORDER BY id LIMIT 1',
+      'SELECT id FROM ondcp_ratings WHERE rating_category = ? AND subject_id = ? ORDER BY id LIMIT 1',
       [ratingCategory, subjectId],
     );
     if (row) {
       await query(
-        `UPDATE ondc_ratings SET value = ?, feedback = ?, transaction_id = ?, bap_id = ?, updated_at = ?
+        `UPDATE ondcp_ratings SET value = ?, feedback = ?, transaction_id = ?, bap_id = ?, updated_at = ?
          WHERE id = ?`,
         [storedValue, feedback, context.transaction_id || null, context.bap_id || null, ts, row.id],
       );
     } else {
       await query(
-        `INSERT INTO ondc_ratings
+        `INSERT INTO ondcp_ratings
            (rating_category, subject_id, value, feedback, transaction_id, bap_id, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [ratingCategory, subjectId, storedValue, feedback, context.transaction_id || null, context.bap_id || null, ts, ts],
@@ -128,16 +128,16 @@ const recordRecon = async (order, claimed, accord, difference) => {
   try {
     const ts = nowIso();
     const note = accord ? null : `Difference of ${(difference / 100).toFixed(2)}`;
-    const row = await one('SELECT id FROM ondc_settlements WHERE order_id = ? ORDER BY id LIMIT 1', [order.order_id]);
+    const row = await one('SELECT id FROM ondcp_settlements WHERE order_id = ? ORDER BY id LIMIT 1', [order.order_id]);
     if (row) {
       await query(
-        `UPDATE ondc_settlements SET counterparty_id = ?, claimed_paise = ?, recon_accord = ?, recon_note = ?, recon_at = ?
+        `UPDATE ondcp_settlements SET counterparty_id = ?, claimed_paise = ?, recon_accord = ?, recon_note = ?, recon_at = ?
          WHERE id = ?`,
         [order.bap_id || null, claimed, accord ? 1 : 0, note, ts, row.id],
       );
     } else {
       await query(
-        `INSERT INTO ondc_settlements
+        `INSERT INTO ondcp_settlements
            (order_id, transaction_id, amount_paise, currency, status, counterparty_id, claimed_paise,
             recon_accord, recon_note, recon_at, created_at)
          VALUES (?, ?, ?, 'INR', 'PENDING', ?, ?, ?, ?, ?, ?)`,

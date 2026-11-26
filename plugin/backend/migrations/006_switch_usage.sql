@@ -1,6 +1,6 @@
 -- ONDC plugin: how much the network uses each part of the website, per hour. Safe to re-run.
 
-CREATE TABLE IF NOT EXISTS `ondc_switch_usage` (
+CREATE TABLE IF NOT EXISTS `ondcp_switch_usage` (
   `hour`         CHAR(13)        NOT NULL,              -- 2026-11-25T11 (UTC)
   `op`           VARCHAR(32)     NOT NULL,              -- switch operation
   `part`         VARCHAR(32)     NOT NULL DEFAULT '',   -- website part; '' is the operation itself

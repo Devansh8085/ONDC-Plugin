@@ -47,7 +47,7 @@ const serial = (key, fn) => {
  * actually accepted it (HTTP < 400 and not a NACK), so a caller can decide whether
  * to retry — but a false is not an error anybody should act on automatically,
  * because the next state change will push again anyway. transport.postCallback
- * signs (never sends unsigned) and records the push in ondc_messages and
+ * signs (never sends unsigned) and records the push in ondcp_messages and
  * observability, so the console shows it like any other callback.
  */
 const push = (order, action, build) => usage.forNetwork(() => pushOne(order, action, build));

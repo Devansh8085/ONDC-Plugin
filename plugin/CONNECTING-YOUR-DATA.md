@@ -65,8 +65,8 @@ The plugin uses these statuses:
 
 ## What the plugin keeps for itself
 
-The per-product ONDC switch, the domain and attribute overrides live in `ondc_product_settings`. The
-link from an ONDC order to your order, and the stock it took, live in `ondc_order_links`. Both are
+The per-product ONDC switch, the domain and attribute overrides live in `ondcp_product_settings`. The
+link from an ONDC order to your order, and the stock it took, live in `ondcp_order_links`. Both are
 plugin tables. No column is ever added to your tables.
 
 ## Safety

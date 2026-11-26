@@ -7,7 +7,7 @@ import { PLUGINS, pluginPage } from './index';
  *   {renderPage() || <PluginOutlet tab={activeTab} onNavigate={setActiveTab} />}
  */
 const Loading = () => (
-  <p className="min-h-[40vh] flex items-center justify-center gap-2 text-[13.5px] text-bark/70">
+  <p className="ondc-root min-h-[40vh] flex items-center justify-center gap-2 text-[13.5px] text-bark/70">
     <span className="w-4 h-4 rounded-full border-2 border-crimson border-t-transparent animate-spin" /> Loading…
   </p>
 );

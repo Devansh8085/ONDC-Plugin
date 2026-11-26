@@ -245,7 +245,7 @@ const lines = async (order, shippingPaise) => {
   const found = [...unique.values()].filter((p) => p.category_id);
   const categories = found.map((p) => (pairs[Number(p.category_id)] || [null, null])[0]);
   const subcategories = found.map((p) => (pairs[Number(p.category_id)] || [null, null])[1]);
-  // Chaapakhana is the only seller (ISN), so seller and store are both us.
+  // With one seller (ISN) the website is the seller, so seller and store are both us.
   const seller = settings.ONDC_SELLER_NAME || null;
   return { lines: out, seller, store: seller, category: join(categories), subcategory: join(subcategories) };
 };
@@ -299,7 +299,7 @@ const statusHistory = async (order) => {
   if (order.created_at) history.push({ label: 'Order placed', detail: order.state || null, at: order.created_at });
   if (order.transaction_id) {
     const messages = await all(
-      `SELECT action, direction, payload, created_at FROM ondc_messages
+      `SELECT action, direction, payload, created_at FROM ondcp_messages
        WHERE transaction_id = ? AND action IN ('confirm', 'on_confirm', 'on_status', 'on_cancel', 'cancel')
        ORDER BY created_at`, [order.transaction_id],
     );

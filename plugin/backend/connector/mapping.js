@@ -202,7 +202,7 @@ const create = (mapping, { pool = defaultPool } = {}) => {
 
   const settingsFor = async (keys) => {
     if (!keys.length) return new Map();
-    const [rows] = await pool.query('SELECT * FROM ondc_product_settings WHERE product_key IN (?)', [keys.map(String)]);
+    const [rows] = await pool.query('SELECT * FROM ondcp_product_settings WHERE product_key IN (?)', [keys.map(String)]);
     return new Map(rows.map((r) => [String(r.product_key), r]));
   };
 
@@ -484,7 +484,7 @@ const create = (mapping, { pool = defaultPool } = {}) => {
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
-      const [[link]] = await conn.query('SELECT * FROM ondc_order_links WHERE local_order_id = ? LIMIT 1 FOR UPDATE', [localOrderId]);
+      const [[link]] = await conn.query('SELECT * FROM ondcp_order_links WHERE local_order_id = ? LIMIT 1 FOR UPDATE', [localOrderId]);
       const moves = link && !link.restocked_at ? parseMoves(link) : [];
       const held = moves.filter((mv) => mv.reserved && !mv.released);
       for (const mv of held) {
@@ -493,7 +493,7 @@ const create = (mapping, { pool = defaultPool } = {}) => {
         mv.released = true;
       }
       released = { stock: held.length, ledger: held.length && V.stock.ledger && V.stock.ledger.table && V.stock.ledger.release ? held.length : 0 };
-      if (held.length) await conn.query('UPDATE ondc_order_links SET stock_moves = ? WHERE channel_order_id = ?', [JSON.stringify(moves), link.channel_order_id]);
+      if (held.length) await conn.query('UPDATE ondcp_order_links SET stock_moves = ? WHERE channel_order_id = ?', [JSON.stringify(moves), link.channel_order_id]);
       await conn.commit();
       return released;
     } catch (err) {
@@ -519,7 +519,7 @@ const create = (mapping, { pool = defaultPool } = {}) => {
       await conn.beginTransaction();
       try {
         const [[existing]] = await conn.query(
-          'SELECT local_order_id FROM ondc_order_links WHERE channel_order_id = ? FOR UPDATE', [input.channelOrderId],
+          'SELECT local_order_id FROM ondcp_order_links WHERE channel_order_id = ? FOR UPDATE', [input.channelOrderId],
         );
         if (existing) {
           await conn.commit();
@@ -635,7 +635,7 @@ const create = (mapping, { pool = defaultPool } = {}) => {
         } else skipped.push('status history');
 
         await conn.query(
-          'INSERT INTO ondc_order_links (channel_order_id, local_order_id, order_number, stock_moves) VALUES (?, ?, ?, ?)',
+          'INSERT INTO ondcp_order_links (channel_order_id, local_order_id, order_number, stock_moves) VALUES (?, ?, ?, ?)',
           [input.channelOrderId, localId, numbered ? orderNumber : null, JSON.stringify(moves)],
         );
         await conn.commit();
@@ -656,7 +656,7 @@ const create = (mapping, { pool = defaultPool } = {}) => {
   };
 
   const linkFor = async (localOrderId) => {
-    const [[row]] = await pool.query('SELECT * FROM ondc_order_links WHERE local_order_id = ? LIMIT 1', [localOrderId]);
+    const [[row]] = await pool.query('SELECT * FROM ondcp_order_links WHERE local_order_id = ? LIMIT 1', [localOrderId]);
     return row || null;
   };
 
@@ -717,7 +717,7 @@ const create = (mapping, { pool = defaultPool } = {}) => {
     try {
       await conn.beginTransaction();
       const [[link]] = await conn.query(
-        'SELECT * FROM ondc_order_links WHERE channel_order_id = ? OR local_order_id = ? LIMIT 1 FOR UPDATE',
+        'SELECT * FROM ondcp_order_links WHERE channel_order_id = ? OR local_order_id = ? LIMIT 1 FOR UPDATE',
         [String(ondcOrderId || ''), local.id],
       );
       if (link && !link.restocked_at) {
@@ -732,7 +732,7 @@ const create = (mapping, { pool = defaultPool } = {}) => {
           );
           if (mv.table === (V.stock || {}).table) await stockLedger(conn, 'in', { stock_id: mv.id, quantity: mv.qty, reference: link.channel_order_id, comment: `ONDC order ${link.channel_order_id}: cancelled, put back` }, s);
         }
-        await conn.query('UPDATE ondc_order_links SET restocked_at = NOW() WHERE channel_order_id = ?', [link.channel_order_id]);
+        await conn.query('UPDATE ondcp_order_links SET restocked_at = NOW() WHERE channel_order_id = ?', [link.channel_order_id]);
       }
       await conn.commit();
       return done;
@@ -827,19 +827,19 @@ const create = (mapping, { pool = defaultPool } = {}) => {
   };
 
   const upsertEnabled = (id, enabled) => pool.query(
-    `INSERT INTO ondc_product_settings (product_key, ondc_enabled) VALUES (?, ?)
+    `INSERT INTO ondcp_product_settings (product_key, ondc_enabled) VALUES (?, ?)
      ON DUPLICATE KEY UPDATE ondc_enabled = VALUES(ondc_enabled)`, [String(id), enabled ? 1 : 0],
   );
 
   const setProductOndcEnabled = (id, enabled) => upsertEnabled(id, enabled);
 
-  /** Merge ONDC attribute overrides into the plugin's own ondc_product_settings row (never the site's tables). */
+  /** Merge ONDC attribute overrides into the plugin's own ondcp_product_settings row (never the site's tables). */
   const setProductOndcMetadata = async (id, patch) => {
-    const [[row]] = await pool.query('SELECT ondc_metadata FROM ondc_product_settings WHERE product_key = ?', [String(id)]);
+    const [[row]] = await pool.query('SELECT ondc_metadata FROM ondcp_product_settings WHERE product_key = ?', [String(id)]);
     let current = {};
     try { current = row && row.ondc_metadata ? JSON.parse(row.ondc_metadata) : {}; } catch { current = {}; }
     await pool.query(
-      `INSERT INTO ondc_product_settings (product_key, ondc_metadata) VALUES (?, ?)
+      `INSERT INTO ondcp_product_settings (product_key, ondc_metadata) VALUES (?, ?)
        ON DUPLICATE KEY UPDATE ondc_metadata = VALUES(ondc_metadata)`,
       [String(id), JSON.stringify({ ...current, ...patch })],
     );

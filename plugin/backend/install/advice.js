@@ -15,6 +15,7 @@ const { loadSchema, variantsOf } = require('../connector/mapping');
 const { ident, plainColumn } = require('../connector/dsl');
 const { validate } = require('../connector/validate');
 const { enumValues, invalidate, suggest } = require('../providers');
+const { notWebsite } = require('../tables');
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const norm = (v) => String(v).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -55,7 +56,7 @@ const advise = async (m) => {
   const productWord = P.table.replace(/^tbl_/, '').replace(/s$/, '');
   const productLink = (cols) => find(cols, new RegExp(`^${productWord}_id$`, 'i'), /^product_id$/i);
   const variantLink = (cols) => find(cols, /^(product_)?variant_id$/i, /^sku_id$/i);
-  const others = [...s].filter(([t]) => !/^(ondc_plugin_|plugin_|ondc_(orders|messages|transactions|issues|order_links|product_settings))/.test(t));
+  const others = [...s].filter(([t]) => !notWebsite(t));
 
   // values the columns cannot hold
   for (const [i, f] of (P.filter || []).entries()) {

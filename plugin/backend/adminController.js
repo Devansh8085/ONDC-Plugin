@@ -1,6 +1,6 @@
 /**
  * ONDC operator API — everything the seller's ONDC console reads and acts on.
- * Port of MP Heritage's app/routers/ondc.py; response shapes are kept field for
+ * Port of the earlier ONDC node's app/routers/ondc.py; response shapes are kept field for
  * field so the console port can call this unchanged (mounted at /api/ondc-admin).
  *
  * HONESTY RULE: nothing here invents data. Counts are real queries, node identity
@@ -36,7 +36,7 @@ class HttpError extends Error {
   }
 }
 
-/** Same error body as MP Heritage ({detail}), plus Chaapakhana's {success, message}. */
+/** Same error body as the earlier ONDC node ({detail}), plus the site's {success, message}. */
 const wrap = (fn) => async (req, res) => {
   try {
     const out = await fn(req, res);
@@ -202,7 +202,7 @@ const node = () => {
   return {
     enabled: Boolean(settings.ONDC_ENABLED),
     environment: settings.ONDC_ENVIRONMENT,
-    // MP Heritage served one domain; Chaapakhana serves several (RET12 + RET16).
+    // The earlier node served one domain; this one serves several (RET12 + RET16).
     domain: settings.ONDC_DOMAINS.join(','),
     domains: [...settings.ONDC_DOMAINS],
     core_version: settings.ONDC_CORE_VERSION,
@@ -319,6 +319,16 @@ const status = async () => {
       : 'Set ONDC_NO_ENABLED=true and ONDC_NO_TOKEN — generate the token in the NP portal. '
         + 'It lasts ten days in preprod, and prod needs its own.');
 
+  // without the site's order.updated line, buyer apps never hear that an order moved on
+  const [lastEvent, linkedOrders] = await Promise.all([
+    require('./install/state').getState('last_order_event').catch(() => null), // eslint-disable-line global-require
+    one('SELECT COUNT(*) AS n FROM ondcp_orders WHERE local_order_id IS NOT NULL').then((r) => Number(r?.n || 0)).catch(() => 0),
+  ]);
+  add('order_events', 'Order updates from your website', Boolean(lastEvent) || linkedOrders === 0,
+    lastEvent ? `Last update received ${lastEvent}`
+      : linkedOrders ? `${linkedOrders} ONDC order(s), but your website has never told the plugin about a status change. Add the order line from ONDC-NEXT-STEPS.md (src/plugins/ondc), or buyer apps never learn that an order was packed, shipped or delivered.`
+        : 'Nothing yet: checked once the first ONDC order arrives. Make sure the order line from ONDC-NEXT-STEPS.md is in place.');
+
   let publishable = 0;
   let catalogDetail;
   try {
@@ -341,7 +351,7 @@ const status = async () => {
 // Catalogue readiness
 //
 // The ONDC item is the VARIANT (item id = sku), but the operator offers or
-// withholds a PRODUCT, so the console works per product, as MP Heritage's did.
+// withholds a PRODUCT, so the console works per product, as the earlier ONDC node's did.
 // Loading, field resolution and the readiness check all come from catalog.js —
 // the same code on_search runs — so the console can never show a catalogue that
 // differs from what buyer apps actually receive.
@@ -491,16 +501,16 @@ const stats = async () => {
   const { rows } = await catalogRows();
   const counts = catalogCounts(rows);
   return {
-    transactions_total: await count('SELECT COUNT(*) AS n FROM ondc_transactions'),
-    transactions_24h: await count('SELECT COUNT(*) AS n FROM ondc_transactions WHERE created_at >= ?', [since]),
-    nack_24h: await count("SELECT COUNT(*) AS n FROM ondc_transactions WHERE created_at >= ? AND status = 'NACK'", [since]),
-    messages_total: await count('SELECT COUNT(*) AS n FROM ondc_messages'),
-    orders_total: await count('SELECT COUNT(*) AS n FROM ondc_orders'),
-    orders_open: await count('SELECT COUNT(*) AS n FROM ondc_orders WHERE state IN (?)', [openStates]),
-    revenue_paise: await count("SELECT COALESCE(SUM(total_paise), 0) AS n FROM ondc_orders WHERE state NOT IN ('Cancelled', 'Returned')"),
-    issues_open: await count("SELECT COUNT(*) AS n FROM ondc_issues WHERE status = 'OPEN'"),
-    settlements_pending: await count("SELECT COUNT(*) AS n FROM ondc_settlements WHERE status = 'PENDING'"),
-    buyer_apps: await count('SELECT COUNT(*) AS n FROM ondc_bap_controls'),
+    transactions_total: await count('SELECT COUNT(*) AS n FROM ondcp_transactions'),
+    transactions_24h: await count('SELECT COUNT(*) AS n FROM ondcp_transactions WHERE created_at >= ?', [since]),
+    nack_24h: await count("SELECT COUNT(*) AS n FROM ondcp_transactions WHERE created_at >= ? AND status = 'NACK'", [since]),
+    messages_total: await count('SELECT COUNT(*) AS n FROM ondcp_messages'),
+    orders_total: await count('SELECT COUNT(*) AS n FROM ondcp_orders'),
+    orders_open: await count('SELECT COUNT(*) AS n FROM ondcp_orders WHERE state IN (?)', [openStates]),
+    revenue_paise: await count("SELECT COALESCE(SUM(total_paise), 0) AS n FROM ondcp_orders WHERE state NOT IN ('Cancelled', 'Returned')"),
+    issues_open: await count("SELECT COUNT(*) AS n FROM ondcp_issues WHERE status = 'OPEN'"),
+    settlements_pending: await count("SELECT COUNT(*) AS n FROM ondcp_settlements WHERE status = 'PENDING'"),
+    buyer_apps: await count('SELECT COUNT(*) AS n FROM ondcp_bap_controls'),
     catalog_publishable: counts.publishable,
     catalog_blocked: counts.blocked,
     catalog_disabled: counts.disabled,
@@ -557,9 +567,9 @@ const transactions = async (req) => {
   const limit = intParam(req.query.limit, 50, 1, 500);
   const offset = intParam(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
   const f = transactionFilters(req.query);
-  const total = await count(`SELECT COUNT(*) AS n FROM ondc_transactions ${f.sql}`, f.params);
+  const total = await count(`SELECT COUNT(*) AS n FROM ondcp_transactions ${f.sql}`, f.params);
   const rows = await all(
-    `SELECT * FROM ondc_transactions ${f.sql} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+    `SELECT * FROM ondcp_transactions ${f.sql} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
     [...f.params, limit, offset],
   );
 
@@ -569,7 +579,7 @@ const transactions = async (req) => {
   const outcomes = new Map();
   if (rows.length) {
     const msgs = await all(
-      `SELECT transaction_id, action, http_status, response_ack, response_error FROM ondc_messages
+      `SELECT transaction_id, action, http_status, response_ack, response_error FROM ondcp_messages
         WHERE transaction_id IN (?) AND direction = 'BPP' ORDER BY id`,
       [rows.map((r) => r.transaction_id)],
     );
@@ -614,7 +624,7 @@ const actionCounts = async (req) => {
     `SELECT action, COUNT(*) AS total,
             SUM(CASE WHEN status = 'ACK' THEN 1 ELSE 0 END) AS ack,
             SUM(CASE WHEN status = 'NACK' THEN 1 ELSE 0 END) AS nack
-       FROM ondc_transactions ${since ? 'WHERE created_at >= ?' : ''} GROUP BY action`,
+       FROM ondcp_transactions ${since ? 'WHERE created_at >= ?' : ''} GROUP BY action`,
     since ? [since] : [],
   );
   const counts = new Map(rows.map((r) => [r.action || '', {
@@ -631,15 +641,15 @@ const actionCounts = async (req) => {
  */
 const deleteTransactions = async (req) => {
   const f = transactionFilters(req.query);
-  const ids = (await all(`SELECT transaction_id FROM ondc_transactions ${f.sql}`, f.params)).map((r) => r.transaction_id);
+  const ids = (await all(`SELECT transaction_id FROM ondcp_transactions ${f.sql}`, f.params)).map((r) => r.transaction_id);
   if (!ids.length) return { deleted_messages: 0, deleted_transactions: 0 };
   // Chunked: one IN () with tens of thousands of ids exceeds max_allowed_packet.
   const deletedMessages = await inTransaction(async (conn) => {
     let n = 0;
     for (const chunk of chunks(ids)) {
-      const [m] = await conn.query('DELETE FROM ondc_messages WHERE transaction_id IN (?)', [chunk]);
+      const [m] = await conn.query('DELETE FROM ondcp_messages WHERE transaction_id IN (?)', [chunk]);
       n += Number(m.affectedRows || 0);
-      await conn.query('DELETE FROM ondc_transactions WHERE transaction_id IN (?)', [chunk]);
+      await conn.query('DELETE FROM ondcp_transactions WHERE transaction_id IN (?)', [chunk]);
     }
     return n;
   });
@@ -658,7 +668,7 @@ const messageShape = (r) => ({
 
 /** Full request/response trail for one transaction — the debugging view. */
 const transactionMessages = async (req) => {
-  const rows = await all('SELECT * FROM ondc_messages WHERE transaction_id = ? ORDER BY id', [req.params.transactionId]);
+  const rows = await all('SELECT * FROM ondcp_messages WHERE transaction_id = ? ORDER BY id', [req.params.transactionId]);
   return rows.map(messageShape);
 };
 
@@ -683,16 +693,16 @@ const messages = async (req) => {
   if (since) { where.push('created_at >= ?'); params.push(since); }
   if (q.bap_id) {
     // bap_id lives on the transaction, not the message.
-    where.push('transaction_id IN (SELECT transaction_id FROM ondc_transactions WHERE bap_id = ?)');
+    where.push('transaction_id IN (SELECT transaction_id FROM ondcp_transactions WHERE bap_id = ?)');
     params.push(String(q.bap_id));
   }
   const sql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const total = await count(`SELECT COUNT(*) AS n FROM ondc_messages ${sql}`, params);
-  const rows = await all(`SELECT * FROM ondc_messages ${sql} ORDER BY id DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
+  const total = await count(`SELECT COUNT(*) AS n FROM ondcp_messages ${sql}`, params);
+  const rows = await all(`SELECT * FROM ondcp_messages ${sql} ORDER BY id DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
 
   const baps = new Map();
   if (rows.length) {
-    const txns = await all('SELECT transaction_id, bap_id FROM ondc_transactions WHERE transaction_id IN (?)',
+    const txns = await all('SELECT transaction_id, bap_id FROM ondcp_transactions WHERE transaction_id IN (?)',
       [[...new Set(rows.map((r) => r.transaction_id))]]);
     for (const t of txns) baps.set(t.transaction_id, t.bap_id);
   }
@@ -715,7 +725,7 @@ const messages = async (req) => {
 const deleteMessage = async (req) => {
   const id = parseInt(req.params.messageId, 10);
   if (!Number.isFinite(id)) throw new HttpError(404, 'message_not_found');
-  const [result] = await query('DELETE FROM ondc_messages WHERE id = ?', [id]);
+  const [result] = await query('DELETE FROM ondcp_messages WHERE id = ?', [id]);
   const n = Number(result.affectedRows || 0);
   if (!n) throw new HttpError(404, 'message_not_found');
   return { deleted: n };
@@ -727,7 +737,7 @@ const deleteMessages = async (req) => {
   if (!ids.length) return { deleted: 0 };
   let total = 0;
   for (const chunk of chunks(ids)) {
-    const [result] = await query('DELETE FROM ondc_messages WHERE id IN (?)', [chunk]);
+    const [result] = await query('DELETE FROM ondcp_messages WHERE id IN (?)', [chunk]);
     total += Number(result.affectedRows || 0);
   }
   return { deleted: total };
@@ -744,37 +754,37 @@ const deleteMessages = async (req) => {
  * from BUSINESS RECORDS (the only evidence of what was agreed with a buyer).
  */
 const MAINTENANCE_TABLES = {
-  ondc_messages: {
+  ondcp_messages: {
     label: 'Message payloads',
     destructive: false,
     note: 'Full JSON of every request and response. The largest table by far — this is what fills the disk.',
   },
-  ondc_transactions: {
+  ondcp_transactions: {
     label: 'Transactions',
     destructive: false,
     note: 'One row per protocol exchange. Clearing this takes the payloads with it, because an orphaned trail cannot be read.',
   },
-  ondc_catalog_rejections: {
+  ondcp_catalog_rejections: {
     label: 'Catalogue rejections',
     destructive: false,
     note: 'Why the network refused an item. Safe to clear once fixed.',
   },
-  ondc_bap_controls: {
+  ondcp_bap_controls: {
     label: 'Buyer app controls',
     destructive: true,
     note: 'Rebuilds itself as buyer apps call in, BUT clearing it also UNBLOCKS every buyer app you have blocked.',
   },
-  ondc_orders: {
+  ondcp_orders: {
     label: 'ONDC orders',
     destructive: true,
     note: 'Real orders placed by real buyers. Cannot be recovered, and cannot be reconstructed from the network.',
   },
-  ondc_issues: {
+  ondcp_issues: {
     label: 'IGM issues',
     destructive: true,
     note: 'Buyer complaints and their response clocks. ONDC holds sellers to these; deleting the row does not stop the clock.',
   },
-  ondc_settlements: {
+  ondcp_settlements: {
     label: 'Settlements',
     destructive: true,
     note: 'Reconciliation records — the money trail.',
@@ -817,7 +827,7 @@ const truncateTables = async (req) => {
   }
 
   const targets = [...tables];
-  if (targets.includes('ondc_transactions') && !targets.includes('ondc_messages')) targets.unshift('ondc_messages');
+  if (targets.includes('ondcp_transactions') && !targets.includes('ondcp_messages')) targets.unshift('ondcp_messages');
 
   const cleared = await inTransaction(async (conn) => {
     const out = {};
@@ -848,7 +858,7 @@ const catalogRejections = async (req) => {
     params.push(truthyParam(req.query.resolved) ? 1 : 0);
   }
   const rows = await all(
-    `SELECT * FROM ondc_catalog_rejections ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`,
+    `SELECT * FROM ondcp_catalog_rejections ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`,
     [...params, limit],
   );
   return rows.map((r) => ({
@@ -871,7 +881,7 @@ const endpoints = async () => {
   const list = protocolEndpoints();
   if (!list) throw new HttpError(503, 'protocol_router_unavailable');
   const seen = new Map((await all(
-    'SELECT action, COUNT(*) AS total, MAX(created_at) AS last_at FROM ondc_transactions GROUP BY action',
+    'SELECT action, COUNT(*) AS total, MAX(created_at) AS last_at FROM ondcp_transactions GROUP BY action',
   )).map((r) => [r.action, r]));
   const base = (settings.BPP_BASE_URI || '').replace(/\/+$/, '');
   return list.map((e) => {
@@ -1274,9 +1284,9 @@ const bapShape = (r) => ({
 
 const buyerApps = async () => {
   const [rows, txns, orderRows] = await Promise.all([
-    all('SELECT * FROM ondc_bap_controls ORDER BY last_seen_at DESC'),
-    all('SELECT bap_id, COUNT(*) AS n FROM ondc_transactions WHERE bap_id IS NOT NULL GROUP BY bap_id'),
-    all('SELECT bap_id, COUNT(*) AS n FROM ondc_orders WHERE bap_id IS NOT NULL GROUP BY bap_id'),
+    all('SELECT * FROM ondcp_bap_controls ORDER BY last_seen_at DESC'),
+    all('SELECT bap_id, COUNT(*) AS n FROM ondcp_transactions WHERE bap_id IS NOT NULL GROUP BY bap_id'),
+    all('SELECT bap_id, COUNT(*) AS n FROM ondcp_orders WHERE bap_id IS NOT NULL GROUP BY bap_id'),
   ]);
   const counts = (list) => new Map(list.map((r) => [r.bap_id, Number(r.n)]));
   const t = counts(txns);
@@ -1300,7 +1310,7 @@ const blockBuyerApp = async (req) => {
   if (!body.is_blocked && !require('./host').isAdmin(req)) throw new HttpError(403, 'Only an admin can unblock a buyer app.');
   const ts = now();
   await query(
-    `INSERT INTO ondc_bap_controls (bap_id, is_blocked, reason, first_seen_at, last_seen_at, updated_at)
+    `INSERT INTO ondcp_bap_controls (bap_id, is_blocked, reason, first_seen_at, last_seen_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE is_blocked = VALUES(is_blocked), reason = VALUES(reason), updated_at = VALUES(updated_at)`,
     [bapId, body.is_blocked ? 1 : 0, body.reason ? String(body.reason).slice(0, 255) : null, ts, ts, ts],
@@ -1316,7 +1326,7 @@ const blockBuyerApp = async (req) => {
     console.warn(`[ondc.admin] could not record the buyer-app audit entry: ${err.message}`);
   }
   console.log(`[ondc.admin] buyer app ${bapId} ${body.is_blocked ? 'blocked' : 'unblocked'} by user ${req.user?.id ?? '?'}`);
-  return bapShape(await one('SELECT * FROM ondc_bap_controls WHERE bap_id = ?', [bapId]));
+  return bapShape(await one('SELECT * FROM ondcp_bap_controls WHERE bap_id = ?', [bapId]));
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1336,7 +1346,7 @@ const hydrateIssue = (row) => {
 const findIssue = async (issueId) => {
   const igm = optional('igm');
   if (igm && typeof igm.findIssue === 'function') return igm.findIssue(issueId);
-  return hydrateIssue(await one('SELECT * FROM ondc_issues WHERE issue_id = ?', [issueId]));
+  return hydrateIssue(await one('SELECT * FROM ondcp_issues WHERE issue_id = ?', [issueId]));
 };
 
 const findIssueOr404 = async (issueId) => {
@@ -1352,7 +1362,7 @@ const sellersOf = async (orderIds) => {
   if (!ids.length) return new Map();
   if (!providers.isMulti()) return new Map(ids.map((id) => [id, providers.single().name]));
   const names = new Map((await providers.list().catch(() => [])).map((p) => [p.id, p.name]));
-  const rows = await all('SELECT order_id, provider_id FROM ondc_orders WHERE order_id IN (?)', [ids]);
+  const rows = await all('SELECT order_id, provider_id FROM ondcp_orders WHERE order_id IN (?)', [ids]);
   return new Map(rows.map((r) => [r.order_id, names.get(r.provider_id) || r.provider_id || null]));
 };
 
@@ -1374,8 +1384,8 @@ const issueShape = (i) => ({
 const issues = async (req) => {
   const limit = intParam(req.query.limit, 100, 1, 500);
   const rows = req.query.status
-    ? await all('SELECT * FROM ondc_issues WHERE status = ? ORDER BY created_at DESC LIMIT ?', [String(req.query.status), limit])
-    : await all('SELECT * FROM ondc_issues ORDER BY created_at DESC LIMIT ?', [limit]);
+    ? await all('SELECT * FROM ondcp_issues WHERE status = ? ORDER BY created_at DESC LIMIT ?', [String(req.query.status), limit])
+    : await all('SELECT * FROM ondcp_issues ORDER BY created_at DESC LIMIT ?', [limit]);
   const sellers = await sellersOf(rows.map((r) => r.order_id));
   return rows.map((r) => ({ ...issueShape(r), seller: sellers.get(r.order_id) ?? null }));
 };
@@ -1513,7 +1523,7 @@ const issueItems = async (issue, order) => {
 const listIssueActions = async (issueId) => {
   const igm = optional('igm');
   if (igm && typeof igm.listIssueActions === 'function') return (await igm.listIssueActions(issueId)) || [];
-  return all('SELECT * FROM ondc_issue_actions WHERE issue_id = ? ORDER BY id', [issueId]);
+  return all('SELECT * FROM ondcp_issue_actions WHERE issue_id = ? ORDER BY id', [issueId]);
 };
 
 /**
@@ -1661,7 +1671,7 @@ const issueResend = async (req) => {
 
 const settlements = async (req) => {
   const limit = intParam(req.query.limit, 100, 1, 500);
-  const rows = await all('SELECT * FROM ondc_settlements ORDER BY created_at DESC LIMIT ?', [limit]);
+  const rows = await all('SELECT * FROM ondcp_settlements ORDER BY created_at DESC LIMIT ?', [limit]);
   return rows.map((r) => ({
     id: Number(r.id),
     order_id: r.order_id,
@@ -1682,8 +1692,8 @@ const purgeLogs = async (req) => {
   const days = intParam(req.query.older_than_days, 30, 0, 3650);
   const cutoff = new Date(Date.now() - days * 86400000).toISOString();
   return inTransaction(async (conn) => {
-    const [m] = await conn.query('DELETE FROM ondc_messages WHERE created_at < ?', [cutoff]);
-    const [t] = await conn.query('DELETE FROM ondc_transactions WHERE created_at < ?', [cutoff]);
+    const [m] = await conn.query('DELETE FROM ondcp_messages WHERE created_at < ?', [cutoff]);
+    const [t] = await conn.query('DELETE FROM ondcp_transactions WHERE created_at < ?', [cutoff]);
     return { deleted_messages: Number(m.affectedRows || 0), deleted_transactions: Number(t.affectedRows || 0) };
   });
 };
@@ -1865,7 +1875,53 @@ const health = () => require('./health').report({ status, catalogRows }); // esl
 /** The switch's live map: website tables ↔ bridge operations ↔ ONDC calls (bridge.js). */
 const bridge = () => require('./bridge').bridge({ catalogRows }); // eslint-disable-line global-require
 
+/* ───────────── uninstall (Settings) ───────────── */
+
+const publicPlan = (p) => {
+  const { root, ...rest } = p;
+  return rest;
+};
+
+/** What uninstalling would remove. Nothing is changed. */
+const uninstallPlan = async () => publicPlan(await require('./install/removal').plan(pool)); // eslint-disable-line global-require
+
+/**
+ * Remove the plugin: a backup first (data, settings, mapping), then its tables; its code and folders a moment after
+ * this answer is sent, because removing them restarts the backend and reloads the admin panel.
+ */
+const uninstall = async (req) => {
+  if ((req.body || {}).confirm !== 'REMOVE') throw new HttpError(400, 'Type REMOVE to confirm.');
+  const removal = require('./install/removal'); // eslint-disable-line global-require
+  const p = await removal.plan(pool);
+  if (p.blockers.length) throw new HttpError(409, p.blockers.join(' '));
+  const path = require('path'); // eslint-disable-line global-require
+  const fs = require('fs'); // eslint-disable-line global-require
+  const dir = await removal.backup(pool, p);
+  const data = await removal.removeData(pool, p);
+  const lines = [];
+  const log = (line) => { lines.push(line); console.log(`[ondc.uninstall] ${line}`); };
+  log(`data saved to ${dir}; removed ${data.tables} table(s) and ${data.views} view(s)`);
+  setTimeout(() => {
+    try {
+      const { notes } = removal.removeCode(p, { log });
+      notes.forEach((n) => log(`note: ${n}`));
+      log('done: restart your backend and admin panel');
+    } catch (err) {
+      log(`code not fully removed: ${err.message}`);
+    }
+    try { fs.writeFileSync(path.join(dir, 'REMOVED.txt'), `${lines.join('\n')}\n`); } catch { /* the log above has it */ }
+  }, 1500);
+  return {
+    removed: { tables: data.tables, views: data.views, rows: p.data.rows },
+    code: { files: p.code.edited.length, generated: p.code.created.length, folders: p.code.folders.length, setup_folder: Boolean(p.code.setup && !p.code.setup.keep) },
+    backup: path.relative(p.root, dir).split(path.sep).join('/'),
+    packages: p.code.packages,
+  };
+};
+
 module.exports = {
+  uninstallPlan,
+  uninstall,
   HttpError,
   wrap,
   MAINTENANCE_TABLES,

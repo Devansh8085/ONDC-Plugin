@@ -1,6 +1,6 @@
 /**
  * Who may call the protocol endpoints — the questions every request must pass after
- * its signature checks out (ported from MP Heritage app/ondc/transport.py):
+ * its signature checks out (ported from the earlier ONDC node app/ondc/transport.py):
  *
  *   insecureAllowed  may this request skip signature checks at all?
  *   identityProblem  is the signer the buyer app the context names, and not us?

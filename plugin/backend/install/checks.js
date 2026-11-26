@@ -10,6 +10,7 @@ const signing = require('../signing');
 const { getPluginEnvPath, readPluginEnvFile } = require('../env');
 const envSpec = require('./envSpec');
 const { TABLES, PLUGIN_TABLES, PLUGIN_COLUMNS } = require('./schemaSpec');
+const { MIGRATIONS_TABLE } = require('../tables');
 const getConnectorFiles = () => require('../connector');
 const { validate } = require('../connector/validate');
 
@@ -116,7 +117,9 @@ const checkSchema = async () => {
   });
   const isUnique = (t, c) => uniques.some((u) => u.t === t && u.c === c);
 
-  const tables = TABLES.map((spec) => {
+  // the fixed native layout is only checked when it was chosen (ONDC_CONNECTOR=native)
+  const native = getConnectorFiles().connectorChoice() === 'native';
+  const tables = (native ? TABLES : []).map((spec) => {
     const have = byTable.get(spec.name);
     const out = { name: spec.name, purpose: spec.purpose, optional: Boolean(spec.optional), exists: Boolean(have), missing: [], missing_soft: [], problems: [] };
     if (!have) {
@@ -158,19 +161,23 @@ const checkSchema = async () => {
 
   const plugin = {
     missing_tables: PLUGIN_TABLES.filter((t) => !byTable.has(t)),
-    missing_columns: mapping ? [] : PLUGIN_COLUMNS.filter(([t, c]) => !byTable.get(t)?.has(c)).map(([t, c]) => `${t}.${c}`)
+    missing_columns: mapping || !native ? [] : PLUGIN_COLUMNS.filter(([t, c]) => !byTable.get(t)?.has(c)).map(([t, c]) => `${t}.${c}`),
+    // ondcp_* tables that are there before the plugin ever ran: the install stops rather than use them
+    conflicts: byTable.has(MIGRATIONS_TABLE) ? [] : PLUGIN_TABLES.filter((t) => byTable.has(t))
   };
-  plugin.ok = !plugin.missing_tables.length && !plugin.missing_columns.length;
+  plugin.ok = !plugin.missing_tables.length && !plugin.missing_columns.length && !plugin.conflicts.length;
 
-  const blocking = mapping ? [] : tables.filter((t) => !t.optional && !t.ok);
+  const connector = mapping ? 'mapping' : native ? 'native' : 'none';
+  const blocking = connector === 'native' ? tables.filter((t) => !t.optional && !t.ok) : [];
   return {
     database: (await all('SELECT DATABASE() AS db'))[0]?.db || null,
     tables,
     plugin,
     totals: { tables: tables.length, ok: tables.filter((t) => t.ok).length, blocking: blocking.length, optional_issues: tables.filter((t) => t.optional && !t.ok).length },
-    connector: mapping ? 'mapping' : 'native',
+    connector,
     mapping,
-    ready: blocking.length === 0 && plugin.ok && (!mapping || mapping.ok),
+    // 'none': not connected yet; the website's tables are not read or written until a mapping is saved
+    ready: plugin.ok && (connector === 'mapping' ? mapping.ok : connector === 'native' && blocking.length === 0),
     // raw structure of every table that matters, for MetaConsole AI
     _structure: [...byTable.entries()].map(([t, m]) => ({ table: t, columns: [...m.values()].map((c) => `${c.c} ${c.type}${c.nullable === 'YES' ? ' NULL' : ' NOT NULL'}${c.extra ? ` ${c.extra}` : ''}`) }))
   };

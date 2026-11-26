@@ -1,11 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { CheckCircle2, Database, Link2, PackageCheck, Sparkles, Wand2 } from 'lucide-react';
 import { ondcAdminApi, ondcInstallApi, ondcErrorMessage } from '../api';
 import { notify } from '../host';
 import { OndcMappingPage } from './OndcMappingPage';
 import { ErrorNote, Note, Section, Spinner, btn, cn } from './ondcUi';
-import { ONDC_BASE } from './constants';
 
 /*
  * MetaConsole AI, on the Switch page: everything the AI can fix, in one place.
@@ -214,8 +212,7 @@ export function OndcAiPanel({ tab, onTab, onFixed, missing }) {
       {tab === 'database' && (
         <div className="space-y-3 text-[13px] text-[#6B5440]">
           <p>If your tables should change to match the plugin&apos;s standard layout instead of being mapped, MetaConsole AI drafts <b>additive</b> SQL (new columns, tables or views — never DROP, DELETE or UPDATE). You tick each statement and apply it.</p>
-          <p>It runs inside the Setup wizard, which re-checks your database first.</p>
-          <Link to={`${ONDC_BASE}/install`} className={btn.primary}><Database size={14} /> Open the Setup wizard → Database</Link>
+          <p>That only happens in the Setup wizard, which is closed once setup is finished. Connect your tables through the <b>Mapping</b> tab instead: it never changes them.</p>
         </div>
       )}
     </Section>

@@ -506,7 +506,7 @@ function AiStep({ onBack, onFixed, setSchema }) {
               <ul className="mt-1 list-disc pl-4 space-y-0.5">
                 <li>Runs securely on the server with zero client-side credential exposure.</li>
                 <li>Analyzes database table and column structure only, never row data (customers, orders, or products).</li>
-                <li>It may only <b>add</b>: columns, indexes, tables and views. DROP, DELETE, UPDATE, MODIFY and the like are refused by the server.</li>
+                <li>It may only create the plugin's own <b>ondcp_</b> tables and read-only <b>ondcp_v_</b> views. Your tables are never changed; DROP, DELETE, UPDATE, MODIFY and the like are refused by the server.</li>
                 <li>Nothing runs until you tick the statements and press Apply.</li>
               </ul>
             </Note>
@@ -578,7 +578,7 @@ function AiStep({ onBack, onFixed, setSchema }) {
 
       <Section icon={Terminal} title="Or paste SQL yourself" subtitle="Checked against the same rules before it can be applied.">
         <textarea value={manualSql} onChange={(e) => setManualSql(e.target.value)} rows={4} spellCheck={false}
-          className="o-inp !h-auto py-3 font-mono text-[12.5px]" placeholder="ALTER TABLE products ADD COLUMN ondc_domain ENUM('ONDC:RET12','ONDC:RET16') NULL;" />
+          className="o-inp !h-auto py-3 font-mono text-[12.5px]" placeholder="CREATE OR REPLACE VIEW ondcp_v_products AS SELECT id, name AS title FROM products;" />
         <div className="mt-3 flex justify-end">
           <button type="button" className={btn.secondary} onClick={addManual} disabled={!manualSql.trim() || busy === 'check'}>
             <ShieldCheck size={14} /> Check & add to the list

@@ -3,7 +3,7 @@
  *
  * Mounted at /api/ondc/v1.2.5. On the preprod./prod. subscriber hosts server.js
  * rewrites the root paths onto this prefix, so the registered callback URL stays
- * the bare domain (https://preprod.chaapakhana.com/search).
+ * the bare domain (https://preprod.yourstore.com/search).
  *
  * SHAPE OF EVERY HANDLER
  *     verify signature -> validate context -> record -> ACK (HTTP 200)
@@ -155,7 +155,7 @@ const handle = (fn) => async (req, res) => {
  */
 /**
  * The invoice the on_status / on_cancel / on_update "documents" block links to
- * (${BPP_BASE_URI}/orders/:id/invoice). Public like MP Heritage's: buyer apps and
+ * (${BPP_BASE_URI}/orders/:id/invoice). Public like the earlier ONDC node's: buyer apps and
  * the network fetch it without logging in to our console. Known ONDC order ids only.
  */
 router.get('/orders/:orderId/invoice', async (req, res) => {
@@ -264,7 +264,7 @@ router.post('/catalog_rejection', handle(async (req, res) => {
       || 'Rejected without a stated reason';
     try {
       await query(
-        'INSERT INTO ondc_catalog_rejections (item_id, bap_id, reason, resolved, created_at) VALUES (?, ?, ?, 0, ?)',
+        'INSERT INTO ondcp_catalog_rejections (item_id, bap_id, reason, resolved, created_at) VALUES (?, ?, ?, 0, ?)',
         [err.item_id || err.id || null, inbound.bap_id || null, reason.slice(0, 1000), now()],
       );
       recorded += 1;

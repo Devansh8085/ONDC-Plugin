@@ -19,12 +19,12 @@ const stageColumns = STAGES.map((s) => `
     MAX(m.direction = 'BPP' AND m.action = 'on_${s}' AND (${KIND}) IS NULL) AS ok_${s},
     MAX(m.direction = 'BPP' AND m.action = 'on_${s}') AS tried_${s}`).join(',');
 
-const FROM = `ondc_transactions t
+const FROM = `ondcp_transactions t
   LEFT JOIN (SELECT m.transaction_id, COUNT(*) AS messages, SUM((${KIND}) IS NOT NULL) AS errors, MAX(m.created_at) AS last_at,
       MAX(m.provider_id) AS provider_id,${stageColumns}
-    FROM ondc_messages m GROUP BY m.transaction_id) a ON a.transaction_id = t.transaction_id
+    FROM ondcp_messages m GROUP BY m.transaction_id) a ON a.transaction_id = t.transaction_id
   LEFT JOIN (SELECT o.transaction_id, MAX(o.order_id) AS order_id, MAX(o.provider_id) AS provider_id, SUM(o.total_paise) AS total_paise
-    FROM ondc_orders o GROUP BY o.transaction_id) ord ON ord.transaction_id = t.transaction_id`;
+    FROM ondcp_orders o GROUP BY o.transaction_id) ord ON ord.transaction_id = t.transaction_id`;
 const PROVIDER = 'COALESCE(ord.provider_id, a.provider_id)';
 const UPDATED = 'COALESCE(a.last_at, t.updated_at)';
 const CONFIRMED = '(COALESCE(a.ok_confirm, 0) = 1 OR ord.order_id IS NOT NULL)';
@@ -63,8 +63,8 @@ const list = async (req) => {
     all(`SELECT t.transaction_id, t.bap_id, t.domain, ${PROVIDER} AS provider, ${UPDATED} AS updated_at, t.created_at, a.messages, ${ERRORS} AS errors,
            ord.order_id, ord.total_paise, ${STAGES.map((s) => `a.ok_${s}, a.tried_${s}`).join(', ')}
          FROM ${FROM} ${cond} ORDER BY ${sort} ${dir}, t.transaction_id LIMIT ? OFFSET ?`, [...params, limit, offset]),
-    all('SELECT DISTINCT domain AS v FROM ondc_transactions WHERE domain IS NOT NULL ORDER BY domain'),
-    all('SELECT DISTINCT bap_id AS v FROM ondc_transactions WHERE bap_id IS NOT NULL ORDER BY bap_id'),
+    all('SELECT DISTINCT domain AS v FROM ondcp_transactions WHERE domain IS NOT NULL ORDER BY domain'),
+    all('SELECT DISTINCT bap_id AS v FROM ondcp_transactions WHERE bap_id IS NOT NULL ORDER BY bap_id'),
   ]);
   const multi = providers.isMulti();
   const single = multi ? null : providers.single().name;
@@ -95,13 +95,13 @@ const list = async (req) => {
 
 const detail = async (req) => {
   const id = String(req.params.id);
-  const txn = await one('SELECT transaction_id, bap_id, domain, city, created_at FROM ondc_transactions WHERE transaction_id = ?', [id]);
+  const txn = await one('SELECT transaction_id, bap_id, domain, city, created_at FROM ondcp_transactions WHERE transaction_id = ?', [id]);
   if (!txn) throw fail(404, 'That transaction is no longer stored');
   const rows = await all(
     `SELECT m.id, m.action, m.direction, m.http_status, m.response_ack, m.response_error, m.response_ms, m.error_code, m.created_at, (${KIND}) AS kind
-       FROM ondc_messages m WHERE m.transaction_id = ? ORDER BY m.id LIMIT 500`, [id],
+       FROM ondcp_messages m WHERE m.transaction_id = ? ORDER BY m.id LIMIT 500`, [id],
   );
-  const order = await one('SELECT order_id, total_paise, state, fulfillment_state FROM ondc_orders WHERE transaction_id = ? LIMIT 1', [id]);
+  const order = await one('SELECT order_id, total_paise, state, fulfillment_state FROM ondcp_orders WHERE transaction_id = ? LIMIT 1', [id]);
   return {
     id,
     bap_id: txn.bap_id || null,
@@ -144,13 +144,13 @@ const remove = async (req) => {
     // one IN () with tens of thousands of ids exceeds max_allowed_packet
     for (let i = 0; i < ids.length; i += CHUNK) {
       const part = ids.slice(i, i + CHUNK);
-      const [ordered] = await conn.query('SELECT DISTINCT transaction_id AS id FROM ondc_orders WHERE transaction_id IN (?) FOR UPDATE', [part]);
+      const [ordered] = await conn.query('SELECT DISTINCT transaction_id AS id FROM ondcp_orders WHERE transaction_id IN (?) FOR UPDATE', [part]);
       const keep = new Set(ordered.map((r) => r.id));
       const go = part.filter((id) => !keep.has(id));
       out.kept += part.length - go.length;
       if (!go.length) continue;
-      const [m] = await conn.query('DELETE FROM ondc_messages WHERE transaction_id IN (?)', [go]);
-      const [t] = await conn.query('DELETE FROM ondc_transactions WHERE transaction_id IN (?)', [go]);
+      const [m] = await conn.query('DELETE FROM ondcp_messages WHERE transaction_id IN (?)', [go]);
+      const [t] = await conn.query('DELETE FROM ondcp_transactions WHERE transaction_id IN (?)', [go]);
       out.deleted_messages += Number(m.affectedRows || 0);
       out.deleted += Number(t.affectedRows || 0);
     }

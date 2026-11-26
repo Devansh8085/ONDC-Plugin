@@ -16,11 +16,11 @@ and the site runs without ONDC.
 
 ## Install on another website
 
-Share the whole `ONDC/` folder from the Chaapakhana repo root. The receiver copies it into their project root and runs
+Share the whole `ONDC/` folder from your project root. The receiver copies it into their project root and runs
 `node ONDC/setup.js`. The wizard installs or updates this plugin, adds the plugin loaders, and walks through credentials,
 the database check, MetaConsole AI and Finish. See `ONDC/README.md`.
 
-Working on the plugin inside Chaapakhana? After changing `backend/src/plugins/ondc` or `frontend/src/plugins/ondc`, run
+Working on the plugin inside a site that has it installed? After changing `backend/src/plugins/ondc` or `frontend/src/plugins/ondc`, run
 `cd backend && npm run ondc:sync` to copy the change into `ONDC/plugin` before sharing.
 
 ### Setup wizard (Admin → ONDC network → Setup wizard)
@@ -37,7 +37,7 @@ On a fresh install, an admin opening the ONDC dashboard is sent to `/admin/ondc/
    The admin ticks statements and applies
    them. `install/sqlGuard.js` allows only `ALTER TABLE … ADD`, `CREATE TABLE IF NOT EXISTS` and
    `CREATE VIEW … AS SELECT`, and is re-checked on the server. The API key is used for one request and never stored.
-4. **Finish.** This records `completed_at` in `ondc_plugin_state` and unlocks the console.
+4. **Finish.** This records `completed_at` in `ondcp_state` and unlocks the console.
 
 **Until Finish, the console is locked:**
 - **Sidebar:** lists only "Setup wizard" (the plugin's `useNavFilter`).
@@ -53,7 +53,7 @@ backend. Without it, the wizard says so and Gemini still works.
 ## What the host database must have
 
 The plugin reads and writes the site's own catalogue and orders, so it expects the shared
-e-commerce schema used by Chaapakhana: `products`, `product_variants`, `product_images`,
+e-commerce schema of the native layout: `products`, `product_variants`, `product_images`,
 `categories`, `inventory_stock`, `warehouses`, `inventory_transactions`, `orders`,
 `order_items`, `order_status_history` and `logistics_shipments`.
 Columns are listed in `PORTING_CONTRACT.md`. Its migration also adds `ondc_enabled` and

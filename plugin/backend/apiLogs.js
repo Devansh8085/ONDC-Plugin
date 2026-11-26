@@ -30,7 +30,7 @@ const FAILED = ['refused', 'rejected', 'undelivered', 'http'];
 const ERROR_TYPES = {
   refused: 'Refused by us', rejected: 'Rejected by buyer app', undelivered: 'Not delivered', http: 'HTTP error', answered: 'Answered with an error',
 };
-const PROVIDER = 'COALESCE(m.provider_id, (SELECT o.provider_id FROM ondc_orders o WHERE o.transaction_id = m.transaction_id LIMIT 1))';
+const PROVIDER = 'COALESCE(m.provider_id, (SELECT o.provider_id FROM ondcp_orders o WHERE o.transaction_id = m.transaction_id LIMIT 1))';
 const SORT = {
   time: 'm.id', seller: 'provider', action: 'm.action', transaction: 'm.transaction_id', message: 'm.message_id', direction: 'm.direction',
   status: 'failed', response: 'm.response_ms', error: 'm.error_code',
@@ -41,7 +41,7 @@ const like = (v) => `%${v.slice(0, 128).replace(/[\\%_]/g, '\\$&')}%`;
 
 const COLUMNS = `m.id, m.transaction_id, m.message_id, m.action, m.direction, m.http_status, m.response_ack, m.response_error, m.response_ms,
   m.error_code, m.created_at, t.bap_id, ${PROVIDER} AS provider, (${KIND}) AS kind, COALESCE((${KIND}) IN ('${FAILED.join("','")}'), 0) AS failed`;
-const FROM = 'ondc_messages m LEFT JOIN ondc_transactions t ON t.transaction_id = m.transaction_id';
+const FROM = 'ondcp_messages m LEFT JOIN ondcp_transactions t ON t.transaction_id = m.transaction_id';
 
 const sellerNames = async () => {
   if (!providers.isMulti()) return new Map();
@@ -106,7 +106,7 @@ const list = async (req) => {
     sellerNames(),
     one(`SELECT COUNT(*) AS n FROM ${FROM} ${cond}`, params),
     all(`SELECT ${COLUMNS} FROM ${FROM} ${cond} ORDER BY ${sort} ${dir}${sort === 'm.id' ? '' : ', m.id DESC'} LIMIT ? OFFSET ?`, [...params, limit, offset]),
-    all('SELECT DISTINCT action FROM ondc_messages ORDER BY action'),
+    all('SELECT DISTINCT action FROM ondcp_messages ORDER BY action'),
   ]);
   return {
     rows: rows.map(shape(sellers)),

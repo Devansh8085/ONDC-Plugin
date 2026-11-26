@@ -34,7 +34,7 @@ const installation = async (schema) => {
     completed ? null : 'Run the Setup wizard to the end.'));
 
   const files = fs.readdirSync(path.join(__dirname, 'migrations')).filter((f) => f.endsWith('.sql')).sort();
-  const applied = new Set((await all("SELECT file FROM plugin_migrations WHERE plugin = 'ondc'").catch(() => [])).map((r) => r.file));
+  const applied = new Set((await all("SELECT file FROM ondcp_migrations WHERE plugin = 'ondc'").catch(() => [])).map((r) => r.file));
   const pending = files.filter((f) => !applied.has(f));
   out.push(check('migrations', 'Database migrations', pending.length ? 'bad' : 'ok',
     pending.length ? `Not applied: ${pending.join(', ')}` : `All ${files.length} applied`,
@@ -48,11 +48,11 @@ const installation = async (schema) => {
   if (schema.connector === 'mapping') {
     out.push(check('connector', 'Data connection', schema.mapping.ok ? 'ok' : 'bad',
       schema.mapping.ok ? `Through your data mapping${schema.mapping.warnings.length ? ` (${schema.mapping.warnings.length} note(s))` : ''}` : `Data mapping has ${schema.mapping.errors.length} error(s): ${schema.mapping.errors.slice(0, 2).map((e) => e.message).join('; ')}`,
-      schema.mapping.ok ? null : 'Settings → Run setup again → Data mapping.'));
+      schema.mapping.ok ? null : 'Switch → MetaConsole AI → Data mapping.'));
   } else {
     out.push(check('connector', 'Data connection', schema.totals.blocking ? 'bad' : 'ok',
       schema.totals.blocking ? `${schema.totals.blocking} website table(s) no longer match what the plugin needs` : 'Your tables match the standard layout',
-      schema.totals.blocking ? 'Settings → Run setup again → Database.' : null));
+      schema.totals.blocking ? 'Switch → MetaConsole AI → Data mapping (connect your tables through a data mapping).' : null));
   }
   return out;
 };
@@ -63,7 +63,7 @@ const configuration = () => {
   const bad = env.groups.flatMap((g) => g.vars).filter((v) => ['missing', 'invalid'].includes(v.state) && v.required);
   out.push(check('env', 'Credentials & seller details', bad.length ? 'bad' : 'ok',
     bad.length ? `${bad.length} to fix: ${bad.slice(0, 5).map((v) => v.name).join(', ')}${bad.length > 5 ? '…' : ''}` : `All ${env.totals.required} required settings are valid`,
-    bad.length ? 'Settings → Run setup again → Environment.' : null));
+    bad.length ? 'Set them in the plugin .env (src/plugins/ondc/.env) and restart the backend.' : null));
   if (env.restart_needed) {
     out.push(check('restart', 'Backend restart', 'warn', 'The plugin .env changed since the backend started; the new values are not in use yet.', 'Restart the backend.'));
   }
@@ -99,9 +99,9 @@ const network = async () => {
     `SELECT SUM(direction = 'BAP') AS received, SUM(direction = 'BPP') AS sent,
             SUM(direction = 'BPP' AND response_ack = 'NACK') AS nacked,
             SUM(direction = 'BPP' AND (http_status IS NULL OR http_status >= 400) AND response_ack IS NULL) AS failed
-       FROM ondc_messages WHERE created_at >= ?`, [since],
+       FROM ondcp_messages WHERE created_at >= ?`, [since],
   ).catch(() => null)) || {};
-  const last = await one("SELECT created_at FROM ondc_messages WHERE direction = 'BAP' ORDER BY id DESC LIMIT 1").catch(() => null);
+  const last = await one("SELECT created_at FROM ondcp_messages WHERE direction = 'BAP' ORDER BY id DESC LIMIT 1").catch(() => null);
   const received = Number(row.received || 0);
   const sent = Number(row.sent || 0);
   const nacked = Number(row.nacked || 0);

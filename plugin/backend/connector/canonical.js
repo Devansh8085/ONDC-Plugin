@@ -1,6 +1,6 @@
 /**
  * The canonical model: the one shape every connector hands the ONDC builders, whatever the
- * website's own schema looks like. It is the native (Chaapakhana) row shape, so the native
+ * website's own schema looks like. It is the native layout's row shape, so the native
  * connector is a straight read and the mapping connector converts into it.
  *
  * @typedef {Object} Product      products row: id, title, slug, description, category_id, base_price,

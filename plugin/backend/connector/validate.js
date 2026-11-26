@@ -290,7 +290,7 @@ const validate = async (mapping, { pool = defaultPool } = {}) => {
       for (const [name, e] of Object.entries(mapping.shipments.fields || {})) expr(`shipments.fields.${name}`, shCols, e);
     }
   }
-  for (const t of ['ondc_product_settings', 'ondc_order_links', ...(G ? ['ondc_plugin_providers'] : [])]) {
+  for (const t of ['ondcp_product_settings', 'ondcp_order_links', ...(G ? ['ondcp_providers'] : [])]) {
     if (!s.has(t)) err('plugin', `plugin table ${t} is missing: run the plugin migrations`);
   }
 

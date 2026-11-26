@@ -1,15 +1,15 @@
 /**
  * ONDC settings, read once from the environment.
  *
- * Chaapakhana participates as an ISN: it is both the network participant and the
+ * The website participates as an ISN: it is both the network participant and the
  * only seller, so the provider is us, configured here rather than in a table.
  *
  * Identity values (subscriber id, keys, settlement account) have NO defaults on
  * purpose: a placeholder would be advertised to live buyer apps as this node's
  * real identity. Missing values show up in the admin readiness check instead.
  *
- * Variable names follow the MP Heritage node (BPP_*, SELLER_*, ONDC_*). The older
- * Chaapakhana names (ONDC_BPP_ID, ONDC_SIGNING_PRIVATE_KEY, ...) are accepted as
+ * Variable names follow the the earlier ONDC node node (BPP_*, SELLER_*, ONDC_*). The older
+ * names (ONDC_BPP_ID, ONDC_SIGNING_PRIVATE_KEY, ...) are accepted as
  * fallbacks so an existing .env keeps working.
  */
 require('./env');
@@ -69,7 +69,7 @@ const settings = {
   ONDC_ENVIRONMENT: env('ONDC_ENVIRONMENT', 'preprod').toLowerCase(),
   // Shown on /ondc-site-verification.html for registry subscription.
   ONDC_SITE_VERIFICATION_REQUEST_ID: env('ONDC_SITE_VERIFICATION_REQUEST_ID'),
-  // Chaapakhana sells fashion (RET12) and home decor (RET16). The first entry is
+  // Default domains: fashion (RET12) and home decor (RET16). The first entry is
   // the default for anything that needs a single domain.
   ONDC_DOMAINS: env('ONDC_DOMAINS', env('ONDC_DOMAIN', 'ONDC:RET12,ONDC:RET16'))
     .split(',').map((d) => d.trim()).filter(Boolean),
@@ -131,6 +131,8 @@ const settings = {
   ONDC_SERVICEABILITY_CHECK: flag('ONDC_SERVICEABILITY_CHECK', true),
   ONDC_SERVICEABILITY_FALLBACK: flag('ONDC_SERVICEABILITY_FALLBACK', true),
   ONDC_TRACKING_ENABLED: flag('ONDC_TRACKING_ENABLED', false),
+  // 'native' reads and writes one fixed schema directly; otherwise the website is reached only through ondc.mapping.json
+  ONDC_CONNECTOR: env('ONDC_CONNECTOR', ''),
   ONDC_INCREMENTAL_INTERVAL_SECONDS: int('ONDC_INCREMENTAL_INTERVAL_SECONDS', 60),
 
   // ── Network observability ─────────────────────────────────────────────────

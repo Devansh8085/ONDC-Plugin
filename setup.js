@@ -44,7 +44,8 @@ const rel = (p) => path.relative(ROOT, p).replace(/\\/g, '/') || '.';
 
 // discover.js finds every part; what you (or the AI) chose is kept in ONDC/ondc.project.json (paths only)
 const CHOICES_FILE = path.join(HERE, 'ondc.project.json');
-const saved = readJson(CHOICES_FILE) || {};
+// a file from another project (this folder was copied from somewhere else) is ignored
+const saved = (() => { const s = readJson(CHOICES_FILE) || {}; return s.root && path.resolve(s.root) === ROOT ? s : {}; })();
 let choices = saved.choices || {};
 let chosenBy = saved.by || {};
 let aiInfo = saved.ai || null;
@@ -61,6 +62,9 @@ const rescan = () => {
   if (chdirDone && (result.map.backend !== MAP.backend || result.map.backendEnv !== MAP.backendEnv || result.map.dbConfig !== MAP.dbConfig)) {
     throw Object.assign(new Error('The backend is already in use by this wizard. Stop it (Ctrl+C), run node ONDC/setup.js again, then change it.'), { status: 409 });
   }
+  if (process.env.NODE_ENV === 'production' && !/^(1|true|yes)$/i.test(process.env.PLUGINS_ALLOW_INSTALL || '')) {
+    result.blockers.push('This looks like a live server (NODE_ENV=production). Install on your development copy, then commit and deploy. To install here anyway, set PLUGINS_ALLOW_INSTALL=true.');
+  }
   project = result;
   MAP = result.map;
   BACKEND = MAP.backend ? path.join(ROOT, MAP.backend) : null;
@@ -72,7 +76,7 @@ const rescan = () => {
     result.blockers = [];
   }
 };
-const saveChoices = () => fs.writeFileSync(CHOICES_FILE, `${JSON.stringify({ choices, by: chosenBy, ai: aiInfo }, null, 2)}\n`);
+const saveChoices = () => fs.writeFileSync(CHOICES_FILE, `${JSON.stringify({ root: ROOT, choices, by: chosenBy, ai: aiInfo }, null, 2)}\n`);
 // change the choices; the old ones come back when the new ones cannot be used
 const choose = (nextChoices, nextBy, nextAi = aiInfo) => {
   const before = [choices, chosenBy, aiInfo];
@@ -121,32 +125,51 @@ const cmpVersion = (a = '0', b = '0') => {
 
 // Packages the plugin needs in the website's backend / frontend (oldest major that works).
 // Installed into the site itself, never bundled: a second copy of React would break the admin panel.
+// `core` packages are your site's own framework: the plugin never installs or upgrades them, it only checks them.
 const DEPS = [
-  { app: 'backend', name: 'express', major: 4 },
+  { app: 'backend', name: 'express', major: 4, core: true },
   { app: 'backend', name: 'mysql2', major: 3 },
   { app: 'backend', name: 'dotenv', major: 16 },
   { app: 'backend', name: 'axios', major: 1 },
-  { app: 'backend', name: '@anthropic-ai/sdk', major: 1 },
+  { app: 'backend', name: '@anthropic-ai/sdk', major: 1, why: 'MetaConsole AI (optional helper in setup)' },
   // the Workbench: ONDC's own test engine, at the version the flows were checked with
-  { app: 'backend', name: '@ondc/automation-mock-runner', major: 1, version: '1.3.56' },
-  { app: 'backend', name: 'jsonpath', major: 1, version: '1.1.1' },
-  { app: 'frontend', name: 'react', major: 18 },
-  { app: 'frontend', name: 'react-dom', major: 18 },
-  { app: 'frontend', name: 'react-router-dom', major: 6 },
-  { app: 'frontend', name: 'lucide-react', major: 0 }
+  { app: 'backend', name: '@ondc/automation-mock-runner', major: 1, version: '1.3.56', why: 'Workbench (ONDC test flows)' },
+  { app: 'backend', name: 'jsonpath', major: 1, version: '1.1.1', why: 'Workbench (ONDC test flows)' },
+  { app: 'frontend', name: 'react', major: 18, core: true },
+  { app: 'frontend', name: 'react-dom', major: 18, core: true },
+  { app: 'frontend', name: 'react-router-dom', major: 6, core: true },
+  { app: 'frontend', name: 'lucide-react', major: 0, why: 'icons in the ONDC console' }
 ];
 const appDir = (app) => (app === 'backend' ? BACKEND : FRONTEND);
-const installedMajor = (dep) => {
+// found the way Node finds it: in the app, or hoisted to a parent folder (npm / yarn workspaces)
+const installedVersion = (dep) => {
   const dir = appDir(dep.app);
-  const pj = dir && readJson(path.join(dir, 'node_modules', ...dep.name.split('/'), 'package.json'));
-  return pj && pj.version ? Number(String(pj.version).split('.')[0]) : null;
+  if (!dir) return null;
+  for (let d = dir; ; d = path.dirname(d)) {
+    const pj = readJson(path.join(d, 'node_modules', ...dep.name.split('/'), 'package.json'));
+    if (pj && pj.version) return String(pj.version);
+    if (path.dirname(d) === d || !path.relative(ROOT, d) || path.relative(ROOT, d).startsWith('..')) break;
+  }
+  try { return String(require(require.resolve(`${dep.name}/package.json`, { paths: [dir] })).version); } catch { return null; }
 };
+const installedMajor = (dep) => { const v = installedVersion(dep); return v ? Number(v.split('.')[0]) : null; };
 // a site on react-router 7 without react-router-dom must not get a second router
 const deps = () => DEPS.map((d) => (d.name === 'react-router-dom' && project.site.router === 'react-router' ? { ...d, name: 'react-router', major: 7 } : d));
-const missingDeps = () => deps().filter((d) => appDir(d.app)).filter((d) => {
-  const m = installedMajor(d);
-  return m === null || m < d.major;
-});
+/** Absent packages the plugin may add (never a newer major of one your site already has). */
+const missingDeps = () => deps().filter((d) => appDir(d.app) && !d.core && installedMajor(d) === null);
+/** Packages your site has at a version the plugin cannot use: setup stops, nothing is upgraded. */
+const depConflicts = () => deps().filter((d) => appDir(d.app)).map((d) => ({ ...d, have: installedVersion(d) })).filter((d) => (d.core && !d.have) || (d.have && Number(d.have.split('.')[0]) < d.major))
+  .map((d) => (d.have ? `Your ${d.app === 'backend' ? 'backend' : 'admin panel'} uses ${d.name} ${d.have}; the plugin needs ${d.major} or newer. Upgrade it yourself when you are ready, then run setup again: setup never upgrades your site's packages.`
+    : `Your ${d.app === 'backend' ? 'backend' : 'admin panel'} has no ${d.name}. The plugin needs ${d.name} ${d.major} or newer.`));
+// the package manager your project already uses (its lock file), so no second lock file appears
+const managerOf = (dir) => {
+  for (let d = dir; ; d = path.dirname(d)) {
+    if (exists(path.join(d, 'pnpm-lock.yaml'))) return 'pnpm';
+    if (exists(path.join(d, 'yarn.lock'))) return 'yarn';
+    if (exists(path.join(d, 'package-lock.json'))) return 'npm';
+    if (path.dirname(d) === d || !path.relative(ROOT, d) || path.relative(ROOT, d).startsWith('..')) return 'npm';
+  }
+};
 
 // one background install at a time; the page polls its progress
 let depJob = { status: 'idle', total: 0, done: 0, startedAt: 0, stepStartedAt: 0, error: null };
@@ -162,13 +185,28 @@ const depProgress = () => {
 
 const npmInstall = (dir, spec) => new Promise((resolve) => {
   const win = process.platform === 'win32';
-  const child = spawn(win ? 'npm.cmd' : 'npm', ['install', spec, '--no-audit', '--no-fund', '--loglevel=error'], { cwd: dir, shell: win });
+  const tool = managerOf(dir);
+  const args = { npm: ['install', spec, '--no-audit', '--no-fund', '--loglevel=error'], yarn: ['add', spec], pnpm: ['add', spec] }[tool];
+  const child = spawn(win ? `${tool}.cmd` : tool, args, { cwd: dir, shell: win });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { out += d; });
   child.on('error', (err) => resolve({ ok: false, out: err.message }));
   child.on('close', (code) => resolve({ ok: code === 0, out }));
 });
+
+// packages the wizard added, so uninstall.js --code can say how to take them out again
+const rememberPackage = (dep) => {
+  try {
+    const file = path.join(PLUGINS.backend || path.join(BACKEND, 'src', 'plugins'), 'ondc-install.json');
+    const list = readJson(file) || { created: [], edited: [] };
+    list.packages = (list.packages || []).filter((p) => p.name !== dep.name);
+    list.packages.push({ name: dep.name, app: rel(appDir(dep.app)), tool: managerOf(appDir(dep.app)) });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(list, null, 2)}
+`);
+  } catch (err) { console.warn(`[setup] package not recorded: ${err.message}`); }
+};
 
 const startDepInstall = () => {
   if (depJob.status === 'running') return;
@@ -187,6 +225,7 @@ const startDepInstall = () => {
         return;
       }
       depJob.done += 1;
+      rememberPackage(dep);
     }
     depJob.status = missingDeps().length ? 'error' : 'done';
     if (depJob.status === 'error') depJob.error = 'Some dependencies are still missing after installing. Run npm install in the backend and frontend, then try again.';
@@ -194,8 +233,14 @@ const startDepInstall = () => {
 };
 
 const depStatus = () => {
-  const missing = missingDeps().length;
-  return { status: depJob.status, percent: depProgress(), done: depJob.done, total: depJob.total, missing, ready: missing === 0, error: depJob.error };
+  const todo = missingDeps();
+  const conflicts = depConflicts();
+  return {
+    status: depJob.status, percent: depProgress(), done: depJob.done, total: depJob.total, missing: todo.length, ready: todo.length === 0 && !conflicts.length, error: depJob.error,
+    // what would be added, and where, shown before anything is installed
+    list: todo.map((d) => ({ name: d.name, version: d.version || (d.major ? `${d.major}.x` : 'latest'), app: rel(appDir(d.app)), why: d.why || 'used by the plugin', tool: managerOf(appDir(d.app)) })),
+    conflicts
+  };
 };
 
 const detect = () => {
@@ -219,6 +264,7 @@ const detect = () => {
     { key: 'frontend', label: 'Admin panel found', ok: Boolean(FRONTEND), detail: FRONTEND ? rel(FRONTEND) : 'Not found: go back to step 1' },
     ...(project.blockers.length ? [{ key: 'layout', label: 'Project layout', ok: false, detail: project.blockers.join(' ') }] : []),
     { key: 'node', label: `Node.js ${process.versions.node}`, ok: nodeMajor >= 18, detail: nodeMajor >= 18 ? 'Version 18 or newer' : 'Needs Node.js 18 or newer' },
+    ...depConflicts().map((text, i) => ({ key: `conflict${i}`, label: 'Your site\u2019s packages', ok: false, detail: text })),
     { key: 'deps', label: 'Plugin dependencies', ok: missing === 0, detail: missing === 0 ? 'Everything the plugin needs is installed' : `${missing} missing ${missing === 1 ? 'dependency' : 'dependencies'} for the plugin` },
     { key: 'loaders', label: 'Plugin loaders', ok: true, info: true, detail: loaders.backend && loaders.frontend ? 'Already set up' : 'Will be added in the next step' }
   ];
@@ -237,73 +283,10 @@ const detect = () => {
 
 /* ───────────────────────── step 1: install / update ───────────────────────── */
 
-const runNode = (script, args, cwd) => new Promise((resolve) => {
-  const child = spawn(process.execPath, [script, ...args], { cwd, env: process.env });
-  let out = '';
-  child.stdout.on('data', (d) => { out += d; });
-  child.stderr.on('data', (d) => { out += d; });
-  child.on('close', (code) => resolve({ code, out }));
-});
-
-const parseBootstrap = (out) => out.split(/\r?\n/).map((l) => {
-  const m = /^(✔ added|• already|✎ by hand|○ optional)\s+(.+?) — (.+)$/.exec(l.trim());
-  if (!m) return null;
-  const status = { '✔ added': 'added', '• already': 'present', '✎ by hand': 'manual', '○ optional': 'optional' }[m[1]];
-  return { status, file: m[2], text: m[3] };
-}).filter(Boolean);
-
-const manualSnippets = (out) => {
-  // lines indented under a "by hand" entry are the snippet to add
-  const lines = out.split(/\r?\n/);
-  const snippets = [];
-  let cur = null;
-  lines.forEach((l) => {
-    if (/^✎ by hand/.test(l.trim())) { cur = { head: l.trim(), code: [] }; snippets.push(cur); return; }
-    if (cur && /^ {13}/.test(l)) { cur.code.push(l.slice(13)); return; }
-    cur = null;
-  });
-  return snippets.filter((s) => s.code.length).map((s) => ({ file: s.head.replace(/^✎ by hand\s+/, '').split(' — ')[0], code: s.code.join('\n') }));
-};
-
 const clearPluginCache = () => {
   Object.keys(require.cache).forEach((k) => {
     if (TARGET.backend && k.startsWith(TARGET.backend)) delete require.cache[k];
   });
-};
-
-const hostPath = (fromFile, to) => {
-  const r = slash(path.relative(path.dirname(fromFile), path.join(ROOT, to))).replace(/\.(jsx?|tsx?|cjs)$/, '').replace(/\/index$/, '');
-  return r.startsWith('.') ? r : `./${r}`;
-};
-// point the plugin's two host.js files at this site's own modules
-const linkHost = () => {
-  const swap = (text, find, put) => {
-    if (!text.includes(find)) throw new Error(`host.js does not contain ${find}: the package is damaged.`);
-    return text.replace(find, () => put);
-  };
-  const be = path.join(TARGET.backend, 'host.js');
-  let text = fs.readFileSync(be, 'utf8');
-  [['../../config/db', MAP.dbConfig], ['../../middleware/authMiddleware', MAP.auth], ['../../services/permissions', MAP.permissions]].forEach(([std, to]) => {
-    if (to) text = swap(text, `require('${std}')`, `require('${hostPath(be, to)}')`);
-  });
-  fs.writeFileSync(be, text);
-
-  const fe = path.join(TARGET.frontend, 'host.js');
-  text = fs.readFileSync(fe, 'utf8');
-  if (MAP.adminApi) text = swap(text, "'../../services/api'", `'${hostPath(fe, MAP.adminApi)}'`);
-  // optional pieces: without them the console still works (browser alert, no invoice preview)
-  const has = (p, name) => ['.js', '.jsx', '.ts', '.tsx'].some((ext) => discover.exportsName(discover.readText(path.join(FRONTEND, 'src', p + ext)), name));
-  const missing = [];
-  if (!has('utils/alerts', 'notify')) {
-    missing.push('toast helper');
-    text = swap(text, "export { notify } from '../../utils/alerts';", "// this site has no utils/alerts: put its own toast helper here\nexport const notify = ({ title, text }) => window.alert([title, text].filter(Boolean).join('\\n'));");
-  }
-  if (!has('components/admin/InvoicePreviewModal', 'InvoicePreviewModal')) {
-    missing.push('invoice preview');
-    text = swap(text, "export { InvoicePreviewModal } from '../../components/admin/InvoicePreviewModal';", '// this site has no invoice preview: put its own here\nexport const InvoicePreviewModal = () => null;');
-  }
-  fs.writeFileSync(fe, text);
-  return missing;
 };
 
 const install = async () => {
@@ -319,61 +302,61 @@ const install = async () => {
     else step('Folder found', rel(dir));
   });
 
-  // 2. loaders + connecting lines (idempotent)
-  const mapFile = path.join(HERE, '.ondc-map.json');
-  let boot;
-  let linked = null;
-  if (project.site.bridge) {
+  // 2. loaders + connecting lines (idempotent; every edited file of yours is copied to <file>.ondc-bak first)
+  let linked;
+  try {
     linked = bridge.bootstrap(ROOT, PLUGIN, MAP, project.site, { fields: project.dbFields });
-    boot = { code: 0, out: '' };
-  } else try {
-    fs.writeFileSync(mapFile, JSON.stringify(MAP));
-    boot = await runNode(path.join(PLUGIN, 'bootstrap.js'), ['--root', ROOT, '--map', mapFile], ROOT);
-  } finally {
-    fs.rmSync(mapFile, { force: true });
+  } catch (err) {
+    console.error(`[setup] connecting the plugin failed: ${err.message}`);
+    throw Object.assign(new Error(`The plugin could not be connected to your site: ${err.message}. Nothing was copied.`), { status: 500 });
   }
-  if (boot.code !== 0) console.error(`[setup] bootstrap failed:\n${boot.out}`);
-  const report = linked ? linked.report : parseBootstrap(boot.out);
-  step('Plugin loaders', report.length ? `${report.filter((r) => r.status === 'added').length} added, ${report.filter((r) => r.status === 'present').length} already there` : 'see output', boot.code === 0 ? 'done' : 'error');
+  const report = linked.report;
+  step('Plugin loaders', `${report.filter((r) => r.status === 'added').length} added, ${report.filter((r) => r.status === 'present').length} already there`);
 
-  // 3. back up an existing install, keeping the plugin's own .env
-  let keptEnv = null;
+  // 3. back up an existing install. Kept from it: the plugin's settings (.env) and your data mapping.
+  // The backup itself never holds the .env (private keys).
+  const KEEP = ['.env', 'ondc.mapping.json', 'ondc.mapping.json.bak', '.ondc.mapping.tmp'];
+  const kept = {};
   let fallbacks = [];
   let backup = null;
   if (exists(TARGET.backend) || exists(TARGET.frontend)) {
-    const envFile = path.join(TARGET.backend, '.env');
-    if (exists(envFile)) keptEnv = fs.readFileSync(envFile);
+    KEEP.forEach((f) => { const p = path.join(TARGET.backend, f); if (exists(p)) kept[f] = fs.readFileSync(p); });
     const old = installedInfo();
     backup = path.join(HERE, 'backups', `${old?.version || 'unknown'}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
     fs.mkdirSync(backup, { recursive: true });
-    if (exists(TARGET.backend)) fs.cpSync(TARGET.backend, path.join(backup, 'backend'), { recursive: true });
+    const noSecrets = (src) => path.basename(src) !== '.env';
+    if (exists(TARGET.backend)) fs.cpSync(TARGET.backend, path.join(backup, 'backend'), { recursive: true, filter: noSecrets });
     if (exists(TARGET.frontend)) fs.cpSync(TARGET.frontend, path.join(backup, 'frontend'), { recursive: true });
     fs.rmSync(TARGET.backend, { recursive: true, force: true });
     fs.rmSync(TARGET.frontend, { recursive: true, force: true });
-    step('Backed up previous version', rel(backup));
+    step('Backed up previous version', `${rel(backup)} (without the .env)`);
   }
+  const putBack = () => Object.entries(kept).forEach(([f, body]) => fs.writeFileSync(path.join(TARGET.backend, f), body));
 
-  // 4. copy the two halves (never a .env from the package)
-  const noEnv = (src) => path.basename(src) !== '.env';
+  // 4. copy the two halves (never a .env or a mapping from the package)
+  const fromPackage = (src) => !KEEP.includes(path.basename(src));
   try {
-    fs.cpSync(path.join(PLUGIN, 'backend'), TARGET.backend, { recursive: true, filter: noEnv });
-    fs.cpSync(path.join(PLUGIN, 'frontend'), TARGET.frontend, { recursive: true, filter: noEnv });
+    fs.cpSync(path.join(PLUGIN, 'backend'), TARGET.backend, { recursive: true, filter: fromPackage });
+    fs.cpSync(path.join(PLUGIN, 'frontend'), TARGET.frontend, { recursive: true, filter: fromPackage });
     fs.copyFileSync(path.join(PLUGIN, 'plugin.package.json'), path.join(TARGET.backend, 'plugin.package.json'));
-    if (keptEnv) fs.writeFileSync(path.join(TARGET.backend, '.env'), keptEnv);
-    fallbacks = project.site.bridge ? bridge.adapt(TARGET.backend, TARGET.frontend, project.site) : linkHost();
+    putBack();
+    fallbacks = bridge.adapt(TARGET.backend, TARGET.frontend, project.site);
   } catch (err) {
-    if (backup) { // put the previous version back
-      fs.rmSync(TARGET.backend, { recursive: true, force: true });
-      fs.rmSync(TARGET.frontend, { recursive: true, force: true });
+    fs.rmSync(TARGET.backend, { recursive: true, force: true });
+    fs.rmSync(TARGET.frontend, { recursive: true, force: true });
+    if (backup) { // put the previous version back, with its settings and mapping
       if (exists(path.join(backup, 'backend'))) fs.cpSync(path.join(backup, 'backend'), TARGET.backend, { recursive: true });
       if (exists(path.join(backup, 'frontend'))) fs.cpSync(path.join(backup, 'frontend'), TARGET.frontend, { recursive: true });
+      putBack();
     }
     throw err;
   }
+  const ignored = keepOutOfGit();
+  if (ignored) step('Kept secrets out of git', ignored);
   step('Copied backend', rel(TARGET.backend));
   step('Copied frontend', rel(TARGET.frontend));
   step('Linked to your site', fallbacks.length ? `No ${fallbacks.join(' or ')} found on your site: a simple replacement is used (frontend host.js)` : 'Database, login, permissions and API client', fallbacks.length ? 'warn' : 'done');
-  if (keptEnv) step('Kept your plugin settings', `${rel(TARGET.backend)}/.env`);
+  if (Object.keys(kept).length) step('Kept from your previous install', Object.keys(kept).filter((f) => !f.endsWith('.bak') && !f.endsWith('.tmp')).join(', '));
   clearPluginCache();
 
   try { flushKey(); } catch (err) { step('MetaConsole AI key', `Not saved: ${err.message}`, 'warn'); }
@@ -387,7 +370,57 @@ const install = async () => {
     step('Database tables', `Not created yet: ${err.message} — the Database step can fix this.`, 'warn');
   }
 
-  return { steps, bootstrap: report, manual: linked ? linked.manual : manualSnippets(boot.out), backup: backup && rel(backup), detect: detect() };
+  const next = writeNextSteps(linked);
+  step('What is left to do', next);
+  return { steps, bootstrap: report, manual: linked.manual, backup: backup && rel(backup), next_steps: next, detect: detect() };
+};
+
+/** The plugin .env (private keys) and the wizard's backup copies never go into git. */
+const keepOutOfGit = () => {
+  if (!BACKEND) return null;
+  const file = path.join(BACKEND, '.gitignore');
+  const before = exists(file) ? fs.readFileSync(file, 'utf8') : '';
+  const lines = ['src/plugins/*/.env', '*.ondc-bak', '*.new'].filter((l) => !before.split(/\r?\n/).includes(l));
+  if (!lines.length) return null;
+  const eol = before.includes('\r\n') ? '\r\n' : '\n';
+  fs.writeFileSync(file, `${before.replace(/\s*$/, '')}${before ? eol + eol : ''}# added by the ONDC plugin${eol}${lines.join(eol)}${eol}`);
+  return `${rel(file)}: ${lines.join(', ')}`;
+};
+
+/** Everything still to do by hand, kept in the plugin folder (the wizard's own screen is gone after Finish). */
+const writeNextSteps = (linked) => {
+  const file = path.join(TARGET.backend, 'ONDC-NEXT-STEPS.md');
+  const manual = linked.manual.map((m) => `### ${m.file}\n\n\`\`\`\n${m.code}\n\`\`\`\n`).join('\n');
+  const body = `# ONDC plugin: what is left to do
+
+Written by the setup wizard on ${new Date().toISOString().slice(0, 10)}. Delete this file when everything below is done.
+
+## 1. Lines to add by hand
+
+${manual || 'Nothing: every connecting line was added for you.'}
+
+The order line matters most: without it buyer apps never hear that an order was packed, shipped or delivered.
+Call it after every order status change, shipment booking and courier scan in your backend.
+\`orderId\` is your own order id; the plugin ignores orders that did not come from ONDC.
+
+## 2. Restart
+
+Restart your backend and your admin panel. The ONDC console is under **Sales channels → ONDC network**.
+
+## 3. When you deploy
+
+- Deploy \`${rel(PLUGINS.backend)}\` and \`${rel(PLUGINS.frontend)}\` with the rest of your code.
+- Put \`${rel(TARGET.backend)}/.env\` on your server yourself. It holds your private keys and is kept out of git.
+- \`${rel(TARGET.backend)}/ondc.mapping.json\` (how the plugin reads your tables) should be deployed too.
+
+## 4. Taking it out again
+
+- In the console: **Settings → Uninstall ONDC**. Or, from \`${rel(BACKEND)}\`: \`node ${slash(path.relative(BACKEND, TARGET.backend))}/scripts/uninstall.js\`.
+- Both save a copy of the ONDC data, settings and mapping first, then remove the tables, the added lines, the generated files and the folders.
+- Take your order line out first: the uninstall stops, and names the file, while your own code still uses the plugin.
+`;
+  fs.writeFileSync(file, body);
+  return rel(file);
 };
 
 /* ───────────────────────── using the installed plugin ───────────────────────── */
@@ -406,30 +439,23 @@ const plugin = (file) => {
 };
 const pool = () => plugin('db.js').pool;
 
-// Same rules as the plugin loader: each migrations/*.sql once, tracked in plugin_migrations.
+// Same rules as the plugin loader: the plugin's own migrator (install/migrate.js), records in ondcp_migrations.
 const runMigrations = async () => {
   const manifest = plugin('manifest.js');
   const dir = path.join(TARGET.backend, manifest.migrations || 'migrations');
   if (!isDir(dir)) return [];
   const statements = require(path.join(PLUGINS.backend, 'index.js')).statements;
   const conn = await pool().getConnection();
-  const ran = [];
   try {
-    await conn.query(`CREATE TABLE IF NOT EXISTS plugin_migrations (
-      plugin VARCHAR(64) NOT NULL, file VARCHAR(191) NOT NULL,
-      applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (plugin, file))`);
-    const [done] = await conn.query('SELECT file FROM plugin_migrations WHERE plugin = ?', [KEY]);
-    const applied = new Set(done.map((r) => r.file));
-    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
-      if (applied.has(file)) continue;
-      for (const sql of statements(fs.readFileSync(path.join(dir, file), 'utf8'))) await conn.query(sql);
-      await conn.query('INSERT INTO plugin_migrations (plugin, file) VALUES (?, ?)', [KEY, file]);
-      ran.push(file);
-    }
+    const { applied } = await plugin(manifest.migrator || 'install/migrate.js').run(conn, {
+      files: fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort(),
+      read: (file) => fs.readFileSync(path.join(dir, file), 'utf8'),
+      key: KEY, statements, log: (line) => console.log(`  ${line}`),
+    });
+    return applied;
   } finally {
     conn.release();
   }
-  return ran;
 };
 
 const publicSchema = (s) => { const { _structure, ...rest } = s; return rest; };
@@ -556,9 +582,27 @@ const siteUrl = () => {
  * named ONDC, directly in the project root, that holds this very setup.js.
  */
 let finished = false;
+/** Why this folder must not be deleted, or null: only a developer's own git copy of the package is kept. */
+const keepReason = () => (exists(path.join(HERE, '.git')) ? 'it is a git repository (your own copy of the package)' : null);
+
+/**
+ * Once setup is finished on this site the wizard is closed: a copy of this folder put back later cannot rewrite the
+ * settings, the database or the code. Only a newer version (an update) may run.
+ */
+const CLOSED = 'ONDC is already set up on this website, so the setup wizard is closed. Manage it in your admin panel (ONDC network). '
+  + 'To install it again, first remove it there (Settings → Uninstall ONDC). A newer version of the plugin can still be installed as an update.';
+let closedCache = null;
+const wizardClosed = async () => {
+  if (closedCache !== null) return closedCache;
+  if (!isInstalled() || cmpVersion(packageInfo().version, (installedInfo() || {}).version) > 0) return false;
+  try { closedCache = Boolean(await plugin('install/state.js').isSetupComplete()); } catch { closedCache = false; }
+  return closedCache;
+};
 const removeSetupFolder = () => {
   const ok = path.basename(HERE).toLowerCase() === 'ondc' && path.dirname(HERE) === ROOT && exists(path.join(HERE, 'setup.js')) && isInstalled();
   if (!ok) return { removed: false, error: 'This folder does not look like the ONDC setup folder in a project root, so it was left alone.' };
+  const why = keepReason();
+  if (why) return { removed: false, error: `The setup folder was kept because ${why}. Delete it yourself when you no longer need it.` };
   try {
     fs.rmSync(HERE, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     return { removed: !exists(HERE) };
@@ -690,9 +734,9 @@ const API = {
     await plugin('install/state.js').markComplete();
     const env = plugin('install/checks.js').checkEnv();
     finished = true;
-    return { done: true, env_ready: env.ready, paths: detect().paths, redirect: siteUrl() };
+    return { done: true, env_ready: env.ready, paths: detect().paths, redirect: siteUrl(), can_remove: !keepReason(), keep_reason: keepReason() };
   },
-  // after Finish: delete the ONDC folder, then stop (the page keeps running in the browser and redirects)
+  // after Finish: delete this ONDC folder (setup files, package, backups) so the wizard cannot be run again, then stop
   'POST /api/cleanup': async () => {
     if (!finished) throw Object.assign(new Error('Finish the setup first.'), { status: 409 });
     const result = removeSetupFolder();
@@ -713,6 +757,10 @@ const handler = async (req, res) => {
     if (req.headers['x-setup-token'] !== TOKEN) return send(res, 403, { message: 'Invalid or missing setup token — use the link printed in the terminal.' });
     const route = API[`${req.method} ${url.pathname}`];
     if (!route) return send(res, 404, { message: 'Not found' });
+    // a finished site: only looking around is allowed, nothing is installed or changed
+    if (!(req.method === 'GET' && url.pathname === '/api/discover') && !(finished && url.pathname === '/api/cleanup') && await wizardClosed().catch(() => false)) {
+      return send(res, 409, { message: CLOSED, code: 'setup_closed' });
+    }
     try {
       const body = req.method === 'POST' ? await readBody(req) : {};
       return send(res, 200, await route(body));

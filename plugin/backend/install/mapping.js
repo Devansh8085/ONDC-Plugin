@@ -17,6 +17,7 @@ const connectorIndex = require('../connector');
 const { create, loadSchema } = require('../connector/mapping');
 const { validate, preview, CANONICAL, ORDER_STATUSES } = require('../connector/validate');
 const canonical = require('../connector/canonical');
+const { notWebsite } = require('../tables');
 
 const EXAMPLE_FILE = path.join(__dirname, '..', 'connector', 'mapping.example.json');
 const example = () => JSON.parse(fs.readFileSync(EXAMPLE_FILE, 'utf8'));
@@ -30,11 +31,11 @@ const readSaved = () => {
   }
 };
 
-/** The site's own tables (not ondc_* / plugin_*), names and types only. */
+/** The site's own tables (not the plugin's ondcp_* tables; its ondcp_v_* views are offered), names and types only. */
 const siteTables = async () => {
   const s = await loadSchema(pool);
   return [...s.entries()]
-    .filter(([t]) => !/^(ondc_|plugin_)/.test(t))
+    .filter(([t]) => !notWebsite(t))
     .map(([t, cols]) => ({
       table: t,
       columns: [...cols.entries()].map(([c, i]) => ({
@@ -74,9 +75,37 @@ const previewMapping = async (mapping, limit = 5) => {
  * commit is swapped for rollback on the connection the connector uses. Every statement is recorded.
  * (An AUTO_INCREMENT value may be used up; nothing else remains.)
  */
+/** Every table named in a mapping. */
+const tablesIn = (node, out = new Set()) => {
+  if (Array.isArray(node)) node.forEach((x) => tablesIn(x, out));
+  else if (node && typeof node === 'object') {
+    for (const [k, x] of Object.entries(node)) {
+      if (k === 'table' && typeof x === 'string') out.add(x);
+      else tablesIn(x, out);
+    }
+  }
+  return out;
+};
+
+/** Mapped tables whose writes a rollback cannot undo (MyISAM and the like). Views are left out. */
+const notTransactional = async (mapping) => {
+  const names = [...tablesIn(mapping)];
+  if (!names.length) return [];
+  const [rows] = await pool.query(
+    `SELECT TABLE_NAME AS t, ENGINE AS e FROM INFORMATION_SCHEMA.TABLES
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' AND TABLE_NAME IN (?)`, [names],
+  );
+  return rows.filter((r) => String(r.e || '').toLowerCase() !== 'innodb').map((r) => `${r.t} (${r.e})`);
+};
+
 const dryRun = async (mapping) => {
   const v = await check(mapping);
   if (!v.ok) return { ok: false, validation: v, statements: [] };
+  // the test order is undone by a rollback: only safe when every table can roll back
+  const unsafe = await notTransactional(mapping);
+  if (unsafe.length) {
+    return { ok: false, validation: v, statements: [], error: `Not tried, to keep your data safe: ${unsafe.join(', ')} cannot undo a test write (only InnoDB tables can). Nothing was written.` };
+  }
   const statements = [];
   const wrapConn = (conn) => new Proxy(conn, {
     get(target, prop) {

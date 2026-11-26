@@ -14,7 +14,7 @@
  * confirmBuilder.js; it uses this module for `persist`. buildOnInit/buildOnConfirm
  * here are the stricter variants (refuse with 31002 while settlement is unset).
  *
- * persist() writes the ondc_orders row AND the linked Chaapakhana `orders` row
+ * persist() writes the ondcp_orders row AND the linked website `orders` row
  * (with order_items, status history and the stock decrement) so ONDC orders flow
  * through the same admin, packing and courier screens as D2C orders.
  */
@@ -206,7 +206,7 @@ const breakupPaise = (breakup, types) => breakup
   .reduce((sum, b) => sum + toPaise(b.price?.value), 0);
 
 /**
- * Create the Chaapakhana `orders` row for a confirmed ONDC order, with its
+ * Create the website's `orders` row for a confirmed ONDC order, with its
  * order_items, status history and stock decrement, in ONE transaction.
  *
  * Idempotent: a retried /confirm for the same ONDC order id finds the existing
@@ -307,7 +307,7 @@ const persist = async (body, context, inboundOrder) => {
     const orderId = String(body.id);
     const c = context || {};
     const existing = await orderRepo.findOrder(orderId).catch((err) => {
-      console.error(`[ondc.order] ${orderId}: could not read ondc_orders: ${err.message}`);
+      console.error(`[ondc.order] ${orderId}: could not read ondcp_orders: ${err.message}`);
       return null;
     });
     const row = existing || { order_id: orderId, created_at: now(), local_order_id: null, amendments: null };
@@ -351,7 +351,7 @@ const persist = async (body, context, inboundOrder) => {
       await orderRepo.saveOrder(row);
       saved = true;
     } catch (err) {
-      console.error(`[ondc.order] ${orderId}: could not write ondc_orders: ${err.message}`);
+      console.error(`[ondc.order] ${orderId}: could not write ondcp_orders: ${err.message}`);
     }
 
     let localId = null;
@@ -379,7 +379,7 @@ const confirmedAnswer = async (order, context) => {
     const existing = id ? await orderRepo.findOrder(id) : null;
     if (!existing || existing.bap_id !== context.bap_id || existing.transaction_id !== context.transaction_id) return null;
     const rows = await all(
-      "SELECT payload FROM ondc_messages WHERE transaction_id = ? AND action = 'on_confirm' ORDER BY id DESC LIMIT 5", [context.transaction_id],
+      "SELECT payload FROM ondcp_messages WHERE transaction_id = ? AND action = 'on_confirm' ORDER BY id DESC LIMIT 5", [context.transaction_id],
     );
     for (const r of rows) {
       const message = json(r.payload, {})?.message;

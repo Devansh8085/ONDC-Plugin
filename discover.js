@@ -286,7 +286,11 @@ const apiExport = (t) => {
 // the function that checks the login token, by the names sites usually give it
 const authExport = (t) => {
   const names = ['requireAuth', 'authMiddleware', 'authenticate', 'authenticateToken', 'verifyToken', 'verifyJWT', 'verifyJwt', 'isAuthenticated', 'protect', 'requireLogin', 'auth'];
-  return names.find((n) => exportsName(t, n)) || null;
+  const named = names.find((n) => exportsName(t, n));
+  if (named) return named;
+  // module.exports = function … / export default function …
+  if (/module\.exports\s*=\s*(async\s+)?(function|\(|\w+\s*=>|\w+\s*;)/.test(t) || /export\s+default\s+(async\s+)?(function|\(|\w+)/.test(t)) return 'default';
+  return null;
 };
 const apiCandidates = (app) => fileCandidates(app, (f) => /\.[jt]sx?$/.test(f), (s, f, t) => {
   if (!/axios\.create\(/.test(t)) return;
@@ -308,12 +312,12 @@ const ROLES = [
   { key: 'adminNav', label: 'Admin sidebar / navbar', kind: 'file', app: 'admin', hint: 'Where the ONDC menu is added' },
   { key: 'adminRoutes', label: 'Admin pages / routes', kind: 'file', app: 'admin', hint: 'Where the ONDC pages are added' },
   { key: 'adminAccess', label: 'Admin page permissions', kind: 'file', app: 'admin', hint: 'Which staff can open a page' },
-  { key: 'adminApi', label: 'Admin API client', kind: 'file', app: 'admin', required: true, hint: 'The axios client the admin panel uses' },
+  { key: 'adminApi', label: 'Admin API client', kind: 'file', app: 'admin', hint: 'Your axios client, if you have one; otherwise the plugin brings its own' },
   { key: 'backendEnv', label: 'Backend .env', kind: 'env', app: 'backend', hint: 'Your site’s settings; only read, never changed' },
   { key: 'backendEntry', label: 'Backend entry file', kind: 'file', app: 'backend', required: true, hint: 'Where the plugin is mounted' },
-  { key: 'dbConfig', label: 'Database connection file', kind: 'file', app: 'backend', required: true, hint: 'The connection pool the plugin shares' },
-  { key: 'auth', label: 'Login middleware', kind: 'file', app: 'backend', required: true, hint: 'requireAuth and requireRole' },
-  { key: 'permissions', label: 'Staff permissions', kind: 'file', app: 'backend', required: true, hint: 'requirePermission' }
+  { key: 'dbConfig', label: 'Database connection file', kind: 'file', app: 'backend', hint: 'For reference only: the plugin opens its own connection from your .env' },
+  { key: 'auth', label: 'Login middleware', kind: 'file', app: 'backend', required: true, hint: 'The function that checks who is logged in (any name)' },
+  { key: 'permissions', label: 'Staff permissions', kind: 'file', app: 'backend', hint: 'Not needed: the plugin checks the user role itself' }
 ];
 
 /** A safe path inside the project, existing and of the right kind; null otherwise. */
@@ -441,25 +445,17 @@ const problemsOf = (root, map, apps, database, site) => {
   if (map.admin && !ad) blockers.push(`${map.admin} has no package.json, so it is not an admin app this wizard can install into.`);
   if (be) {
     if (!be.has('express')) blockers.push(`The backend (${be.path}) is not an Express app; the plugin needs Express.`);
-    if (bridge) {
-      if (map.auth && !site.authExport) blockers.push(`No login function was recognised in ${map.auth}. Choose the file that exports it (for example authMiddleware or requireAuth).`);
-      if (!database.configured) blockers.push('The database settings must be in the backend .env, because the plugin opens its own connection.');
-      notes.push('Your backend uses ES modules, so the plugin is connected through a small generated file (plugins.bridge). Deploy src/plugins together with your build.');
-      notes.push(`ONDC console access: role ${site.adminRole.toUpperCase()}. Change it later with ONDC_ADMIN_ROLES and ONDC_STAFF_ROLES in the plugin .env.`);
-      if (site.adminBase !== '/admin/ondc') notes.push(`Your admin panel already uses /admin/ondc, so the plugin’s pages go to ${site.adminBase}.`);
-    } else {
-      if (/\.[cm]?ts$/.test(map.backendEntry || '')) blockers.push(`The backend entry ${map.backendEntry} is TypeScript without ES modules; the plugin cannot be added to it automatically yet.`);
-      if (map.dbConfig && !/module\.exports/.test(text('dbConfig'))) blockers.push(`${map.dbConfig} does not export a pool with module.exports.`);
-      const obj = /module\.exports\s*=\s*\{([^}]*)\}/.exec(text('dbConfig'));
-      if (obj && !/\bquery\b/.test(obj[1])) blockers.push(`${map.dbConfig} exports an object; the plugin needs the pool itself (module.exports = pool).`);
-      if (map.auth && !['requireAuth', 'requireRole'].every((n) => exportsName(text('auth'), n))) blockers.push(`${map.auth} does not export requireAuth and requireRole, which protect the ONDC admin pages.`);
-      if (map.permissions && !exportsName(text('permissions'), 'requirePermission')) blockers.push(`${map.permissions} does not export requirePermission.`);
-    }
+    // every backend is connected the same way: a small generated file mounts the plugin (plugins.bridge),
+    // the plugin opens its own database connection from your .env and uses your login function
+    if (map.auth && !site.authExport) blockers.push(`No login function was recognised in ${map.auth}. Choose the file that exports the function that checks who is logged in.`);
+    if (!database.configured) blockers.push('The database settings must be in the backend .env, because the plugin opens its own connection.');
+    notes.push(`The plugin is connected through one small generated file (plugins.bridge${site.ts ? '.ts' : site.module === 'esm' ? '.js' : '.cjs'}) next to ${map.backendEntry || 'your entry file'}. Deploy src/plugins together with your build.`);
+    notes.push(`ONDC console access: role ${site.adminRole.toUpperCase()} (read from req.user.role). Change it later with ONDC_ADMIN_ROLES, ONDC_STAFF_ROLES and ONDC_ROLE_FIELD in the plugin .env.`);
+    if (site.adminBase !== '/admin/ondc') notes.push(`Your admin panel already uses /admin/ondc, so the plugin’s pages go to ${site.adminBase}.`);
   }
   if (ad) {
     if (!ad.has('vite') || !ad.has('react')) blockers.push(`The admin panel (${ad.path}) is not a React + Vite app; the plugin’s pages need both.`);
-    if (map.adminApi && (bridge ? !site.apiExport : !/export default/.test(text('adminApi')))) blockers.push(`${map.adminApi} does not export an axios client${bridge ? '' : ' as its default export'}.`);
-    if (!bridge && site.router !== 'react-router-dom') blockers.push('The admin panel uses react-router without react-router-dom; this is only supported together with an ES module backend.');
+    if (!site.apiExport) notes.push(`No axios client was found${map.adminApi ? ` in ${map.adminApi}` : ''}: the plugin uses its own small client, calling ${site.apiBase} with ${site.token ? `the login token from localStorage "${site.token}"` : 'your login cookie'}.`);
     if (!map.adminNav) warnings.push('The admin sidebar was not found: the ONDC menu must be added by hand (the wizard shows the lines).');
     if (!map.adminRoutes) warnings.push('The admin routes were not found: the ONDC pages must be added by hand (the wizard shows the lines).');
   }
@@ -471,11 +467,27 @@ const problemsOf = (root, map, apps, database, site) => {
 
 /* ───────────── how this site differs from the standard layout ───────────── */
 
+/** 'esm' or 'cjs' for the backend entry file. */
+const moduleOf = (app, entry) => {
+  if (/\.m[jt]s$/.test(entry)) return 'esm';
+  if (/\.c[jt]s$/.test(entry)) return 'cjs';
+  if (/\.ts$/.test(entry)) {
+    // TypeScript: what tsconfig compiles to (node16 / nodenext follow package.json "type")
+    let ts = null;
+    try { ts = JSON.parse(readText(path.join(app.dir, 'tsconfig.json')).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1')); } catch { ts = null; }
+    const mod = String((ts && ts.compilerOptions && ts.compilerOptions.module) || '').toLowerCase();
+    if (mod === 'commonjs') return 'cjs';
+    if (/^es|^preserve/.test(mod)) return 'esm';
+    return app.esm ? 'esm' : 'cjs';
+  }
+  return app.esm ? 'esm' : 'cjs';
+};
+
 const siteOf = (root, map, apps) => {
   const be = apps.find((a) => a.path === map.backend);
   const ad = apps.find((a) => a.path === map.admin);
   const text = (k) => (map[k] ? readText(path.join(root, map[k])) : '');
-  const site = { bridge: Boolean(be && be.esm), router: 'react-router-dom', adminBase: '/admin/ondc', toast: Boolean(ad && ad.has('react-toastify')), layout: null, layoutExport: null };
+  const site = { bridge: true, router: 'react-router-dom', adminBase: '/admin/ondc', toast: Boolean(ad && ad.has('react-toastify')), layout: null, layoutExport: null, apiBase: '/api', token: null };
   if (ad) {
     const major = Number((/\d+/.exec(ad.deps['react-router'] || '') || [0])[0]);
     if (!ad.has('react-router-dom') && major >= 7) site.router = 'react-router';
@@ -488,12 +500,22 @@ const siteOf = (root, map, apps) => {
       site.layoutExport = /export (?:function|const) (\w*Admin\w*Layout)/.exec(ad.read(layout))[1];
     }
     site.apiExport = apiExport(text('adminApi'));
+    // without an axios client: where the admin panel's API lives and how it proves who is logged in
+    const sources = own.map((f) => ad.read(f)).join('\n');
+    const keys = {};
+    for (const m of sources.matchAll(/localStorage\.getItem\(\s*['"`]([\w.:-]*(?:token|jwt|auth)[\w.:-]*)['"`]\s*\)/gi)) keys[m[1]] = (keys[m[1]] || 0) + 1;
+    site.token = Object.keys(keys).sort((a, b) => keys[b] - keys[a])[0] || null;
+    const viteEnv = /import\.meta\.env\.(VITE_\w*API\w*)/.exec(sources);
+    site.apiBase = viteEnv ? `import.meta.env.${viteEnv[1]}` : '/api';
   }
   if (be) {
     site.authExport = authExport(text('auth'));
     site.adminRole = be.code.some((f) => /role|auth|admin/i.test(f) && /['"`]SUPER_ADMIN['"`]/i.test(be.read(f))) ? 'super_admin' : 'admin';
+    // how the entry file is compiled: ES modules or CommonJS, TypeScript or not
+    site.ts = /\.[cm]?ts$/.test(map.backendEntry || '');
+    site.module = moduleOf(be, map.backendEntry || '');
     // plain ES modules need the extension in imports; TypeScript bundlers do not
-    site.importExt = /\.[cm]?ts$/.test(map.backendEntry || '') ? '' : '.js';
+    site.importExt = site.ts ? '' : '.js';
   }
   return site;
 };

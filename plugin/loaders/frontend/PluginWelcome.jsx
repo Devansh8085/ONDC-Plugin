@@ -137,7 +137,7 @@ export function PluginWelcome({ pkg, onLater }) {
   const busy = stage >= 0;
 
   return (
-    <div className="space-y-6">
+    <div className="ondc-root space-y-6">
       <style>{STYLES}</style>
 
       {/* hero */}
@@ -247,7 +247,7 @@ export function PluginInstallPage() {
 
   if (!pkg) {
     return (
-      <div className="min-h-[50vh] flex items-center justify-center">
+      <div className="ondc-root min-h-[50vh] flex items-center justify-center">
         <div className="text-center rounded-2xl bg-white border border-bark/10 px-8 py-10 max-w-sm">
           <span className="mx-auto w-12 h-12 rounded-2xl bg-crimson/10 text-crimson flex items-center justify-center"><PackageCheck size={20} /></span>
           <p className="mt-4 text-[15px] font-semibold text-teak">No plugin is waiting to be installed</p>

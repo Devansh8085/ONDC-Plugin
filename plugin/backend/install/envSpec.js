@@ -34,7 +34,9 @@ const GROUPS = [
       { name: 'ONDC_REGISTRY_ENC_PUBLIC_KEY', hint: 'ONDC’s X25519 public key for this environment (from the onboarding docs).' },
       { name: 'ONDC_SITE_VERIFICATION_REQUEST_ID', hint: 'Shown on /ondc-site-verification.html while subscribing.' },
       { name: 'ONDC_DOMAINS', example: 'ONDC:RET12,ONDC:RET16', hint: 'Retail domains you sell in, comma-separated.' },
-      { name: 'ONDC_SUBSCRIBER_HOST_PREFIXES', example: 'preprod.,prod.', hint: 'Hosts whose root path is the ONDC protocol API.' },
+      { name: 'ONDC_CONNECTOR', example: '', hint: "Leave empty: your site is connected through the data mapping. 'native' only for a site built with the plugin's fixed table layout." },
+      { name: 'ONDC_SUBSCRIBER_HOST_PREFIXES', example: '', hint: 'Leave empty: only your BPP_SUBSCRIBER_ID host answers ONDC at its root. Or host prefixes, e.g. preprod.,prod.' },
+      { name: 'ONDC_ROLE_FIELD', example: 'user.role', hint: 'Where your login puts the user role on the request, e.g. user.role, user.roles or user.isAdmin.' },
       { name: 'ONDC_ALLOW_INSECURE', example: 'false', hint: 'Local testing only: lets ?insecure=1 skip signatures from this machine. Never on a public node.', check: isFlag }
     ]
   },

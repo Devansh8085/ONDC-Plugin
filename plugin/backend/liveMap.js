@@ -40,11 +40,11 @@ const totals = kept(TOTALS_MS, async () => {
   const [byAction, byApp, hour] = await Promise.all([
     all(`SELECT m.action, COUNT(*) AS n, SUM(m.created_at >= ?) AS n24, SUM(m.created_at >= ? AND ${FAILED}) AS bad24, SUM(${FAILED}) AS bad,
            AVG(CASE WHEN m.created_at >= ? THEN m.response_ms END) AS ms, MAX(m.created_at) AS last_at
-         FROM ondc_messages m WHERE m.created_at >= ? GROUP BY m.action`, [day(1), day(1), day(1), day(7)]),
+         FROM ondcp_messages m WHERE m.created_at >= ? GROUP BY m.action`, [day(1), day(1), day(1), day(7)]),
     all(`SELECT t.bap_id, m.action, COUNT(*) AS n, SUM(m.created_at >= ?) AS n24, MAX(m.created_at) AS last_at, SUM(m.created_at >= ? AND ${FAILED}) AS bad24
-         FROM ondc_messages m JOIN ondc_transactions t ON t.transaction_id = m.transaction_id
+         FROM ondcp_messages m JOIN ondcp_transactions t ON t.transaction_id = m.transaction_id
          WHERE m.created_at >= ? AND t.bap_id IS NOT NULL GROUP BY t.bap_id, m.action`, [day(1), day(1), day(7)]),
-    one('SELECT COUNT(*) AS n FROM ondc_messages WHERE created_at >= ?', [new Date(Date.now() - 3600000).toISOString()]),
+    one('SELECT COUNT(*) AS n FROM ondcp_messages WHERE created_at >= ?', [new Date(Date.now() - 3600000).toISOString()]),
   ]);
   const apps = new Map();
   for (const r of byApp) {
@@ -108,7 +108,7 @@ const live = async (req) => {
     usedNow(probe),
     probes(probe),
     all(`SELECT m.id, m.action, m.direction, m.response_ms, m.http_status, m.error_code, m.created_at, t.bap_id, ${FAILED} AS failed
-           FROM ondc_messages m LEFT JOIN ondc_transactions t ON t.transaction_id = m.transaction_id
+           FROM ondcp_messages m LEFT JOIN ondcp_transactions t ON t.transaction_id = m.transaction_id
           ${after ? 'WHERE m.id > ?' : ''} ORDER BY m.id DESC LIMIT 20`, after ? [after] : []),
   ]);
   return {

@@ -2,7 +2,7 @@
  * MetaConsole AI for product DATA: the gaps that hold products back from ONDC (no ONDC category,
  * no package size, no weight). The AI drafts, every value is checked here, the admin reviews and
  * applies. Fixes are saved as ONDC overrides in the plugin's own storage (products.ondc_metadata on
- * the standard layout, ondc_product_settings on a mapped site) — the site's product data is never
+ * the standard layout, ondcp_product_settings on a mapped site) — the site's product data is never
  * changed, and the site's own values always win over an override.
  *
  *   draft({ provider, apiKey, model })  what is missing + the AI's checked suggestions

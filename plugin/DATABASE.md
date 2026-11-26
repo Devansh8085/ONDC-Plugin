@@ -114,25 +114,34 @@ Tracking timeline on the admin ONDC order-detail screen.
 
 ## What the plugin adds
 
-- `ondc_transactions`
-- `ondc_messages`
-- `ondc_bap_controls`
-- `ondc_orders`
-- `ondc_issues`
-- `ondc_issue_actions`
-- `ondc_ratings`
-- `ondc_settlements`
-- `ondc_catalog_rejections`
-- `ondc_plugin_state`
-- `ondc_product_settings`
-- `ondc_order_links`
-- column `products.ondc_enabled`
-- column `products.ondc_metadata`
+- `ondcp_transactions`
+- `ondcp_messages`
+- `ondcp_bap_controls`
+- `ondcp_orders`
+- `ondcp_issues`
+- `ondcp_issue_actions`
+- `ondcp_ratings`
+- `ondcp_settlements`
+- `ondcp_catalog_rejections`
+- `ondcp_state`
+- `ondcp_product_settings`
+- `ondcp_order_links`
+- `ondcp_providers`
+- `ondcp_switch_usage`
+- `ondcp_migrations` (which migration files have run)
 
-Created by `backend/migrations/*.sql` (guarded, safe to re-run), tracked in `plugin_migrations`.
+Created by `backend/migrations/*.sql` (guarded, safe to re-run). Every name starts with `ondcp_`, so they never meet a
+table your site already has, and the plugin never adds a column to one of your tables. If an `ondcp_` table is already
+there before the first install, the setup stops and names it. Remove them all with
+`node src/plugins/ondc/scripts/uninstall.js` (it asks you to type REMOVE).
+
+Installs from before 2026-11 used `ondc_*` names; on the next start they are renamed once to `ondcp_*` (data kept).
+A table of yours with one of the old names is left alone. The native layout (`ONDC_CONNECTOR=native`) reads
+`products.ondc_enabled` and `products.ondc_metadata`; your site must already have them.
 
 ## When your database is different
 
 MetaConsole AI (setup wizard step 4) reads table and column names only, never data, and proposes SQL. Only
-`ALTER TABLE … ADD`, `CREATE TABLE IF NOT EXISTS` and `CREATE VIEW … AS SELECT` can run; you approve each statement.
+`CREATE OR REPLACE VIEW ondcp_v_… AS SELECT`, `CREATE TABLE IF NOT EXISTS ondcp_…` and `ALTER TABLE ondcp_… ADD` can run, so
+your own tables are never changed; you approve each statement.
 Changes such as widening an ENUM are listed under **Needs a person** with SQL to review and run by hand. Back up first.

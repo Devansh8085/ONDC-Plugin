@@ -108,20 +108,22 @@ table structure, propose the smallest set of MySQL statements that makes the hos
 WITHOUT breaking the website that already uses those tables.
 
 Hard limits (statements outside them are rejected automatically, so do not propose them):
-- Allowed: ALTER TABLE t ADD COLUMN ... / ADD INDEX / ADD UNIQUE ...; CREATE TABLE IF NOT EXISTS ...; CREATE OR REPLACE VIEW v AS SELECT ...
+- Allowed, and only on objects whose name starts with ondcp_ (the plugin's own): ALTER TABLE ondcp_t ADD ...; CREATE TABLE IF NOT EXISTS ondcp_t ...;
+  CREATE OR REPLACE VIEW ondcp_v AS SELECT ... The website's own tables are never changed by a statement here.
 - Forbidden: DROP, DELETE, UPDATE, INSERT, TRUNCATE, RENAME, MODIFY, CHANGE, triggers, procedures, users, comments, multiple statements.
 - Because MODIFY/CHANGE are forbidden, an ENUM that lacks a value, a NOT NULL column that must be nullable, or a plain column that must
   be GENERATED cannot be fixed here: list each one in manual_steps with the exact statement the owner should review and run by hand.
 
 How to choose a fix:
-- Column missing but the same data exists under another name in the same table: ADD a GENERATED column that mirrors it
-  (e.g. ALTER TABLE products ADD COLUMN title VARCHAR(255) GENERATED ALWAYS AS (name) VIRTUAL). The site keeps writing its own column.
-- Column missing and no equivalent: ADD it with a safe DEFAULT so existing INSERTs by the website keep working.
-- Table missing but an equivalent table exists under another name: CREATE OR REPLACE VIEW with the expected name and column aliases.
+- Column missing but the same data exists under another name or in another table: CREATE OR REPLACE VIEW ondcp_v_<table> over the
+  website's table with the expected column aliases (e.g. CREATE OR REPLACE VIEW ondcp_v_products AS SELECT id, name AS title, ... FROM products).
+- Column or table missing and no equivalent: do NOT add it to the website's table. Put it in manual_steps with the exact statement
+  for the owner to review and run by hand, and say that connecting the site through the data mapping avoids it.
+- Table missing but an equivalent table exists under another name: CREATE OR REPLACE VIEW ondcp_v_<name> with column aliases.
   Views are read-only for the plugin in practice; if the plugin also WRITES that table (orders, order_items, order_status_history,
   inventory_transactions, inventory_stock.quantity_on_hand), say in manual_steps that a view is not enough.
 - Table missing with no equivalent: CREATE TABLE IF NOT EXISTS with the columns the plugin uses and sensible types/defaults.
-- Never touch the plugin's own ondc_* tables.
+- Never touch the plugin's own data tables (ondcp_transactions, ondcp_orders, ...): only make new ondcp_v_* views.
 Keep MySQL 8 / MariaDB 10.4+ compatible syntax. Return JSON matching the schema.`;
 
 const buildPrompt = (schema, notes) => {

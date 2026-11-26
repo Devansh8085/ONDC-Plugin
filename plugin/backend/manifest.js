@@ -12,5 +12,8 @@ module.exports = {
   ],
 
   // SQL files in ./migrations, applied once each in name order (see src/plugins/index.js)
-  migrations: 'migrations'
+  migrations: 'migrations',
+
+  // How: records in ondcp_migrations, old ondc_* tables renamed, an install that would meet a website table stopped
+  migrator: 'install/migrate.js'
 };

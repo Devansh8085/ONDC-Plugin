@@ -1,5 +1,5 @@
 /**
- * Installer state in ondc_plugin_state (migration 002), plus a short cache of "is setup finished?"
+ * Installer state in ondcp_state (migration 002), plus a short cache of "is setup finished?"
  * for the gate that keeps the console locked until the Setup wizard is done.
  */
 const { one, query, now } = require('../db');
@@ -7,7 +7,7 @@ const { one, query, now } = require('../db');
 // Until migration 002 has run there is no table: read that as "not set up".
 const getState = async (key) => {
   try {
-    const row = await one('SELECT value FROM ondc_plugin_state WHERE state_key = ?', [key]);
+    const row = await one('SELECT value FROM ondcp_state WHERE state_key = ?', [key]);
     return row ? row.value : null;
   } catch {
     return null;
@@ -15,7 +15,7 @@ const getState = async (key) => {
 };
 
 const setState = (key, value) => query(
-  'INSERT INTO ondc_plugin_state (state_key, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)',
+  'INSERT INTO ondcp_state (state_key, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)',
   [key, value]
 );
 
@@ -39,7 +39,7 @@ const markComplete = async () => {
 };
 
 const reset = async () => {
-  await query("DELETE FROM ondc_plugin_state WHERE state_key = 'completed_at'");
+  await query("DELETE FROM ondcp_state WHERE state_key = 'completed_at'");
   forget();
 };
 

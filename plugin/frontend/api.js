@@ -203,6 +203,9 @@ export const ondcAdminApi = {
   purgeLogs: (olderThanDays) => del(`/logs?older_than_days=${olderThanDays}`),
   maintenanceTables: () => get('/maintenance/tables'),
   truncateTables: (body) => post('/maintenance/truncate', body),
+  /** Settings → Uninstall: what would go, then remove it (admin only, typed REMOVE). */
+  uninstallPlan: () => get('/uninstall'),
+  uninstall: () => post('/uninstall', { confirm: 'REMOVE' }),
 
   orders: () => get('/orders'),
   order: (orderId) => get(`/orders/${enc(orderId)}`),

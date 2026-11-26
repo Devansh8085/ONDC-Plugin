@@ -1,7 +1,7 @@
 /**
  * ONDC operator API — the console's backend. Mounted at /api/ondc-admin.
  *
- * Paths match MP Heritage's /api/ondc/* operator router one for one, so a port of
+ * Paths match the earlier ONDC node's /api/ondc/* operator router one for one, so a port of
  * its ONDC console only changes the prefix. Logic lives in adminController.js.
  *
  * Every route is staff with the 'ondc' permission. Destructive operations on
@@ -26,6 +26,10 @@ router.use(requireAuth, requirePermission('ondc'));
 
 // Node status & catalogue readiness (also shown on the Setup wizard, so it stays open while setup is pending)
 router.get('/status', w(c.status));
+
+// Settings → Uninstall: admin only, open while setup is pending too (removing a half-finished install)
+router.get('/uninstall', requireRole('admin'), w(c.uninstallPlan));
+router.post('/uninstall', requireRole('admin'), w(c.uninstall));
 
 // Everything else is locked until an admin finishes the Setup wizard (/api/ondc-admin/install).
 // Only this console is locked; the protocol endpoints the network calls are never gated.

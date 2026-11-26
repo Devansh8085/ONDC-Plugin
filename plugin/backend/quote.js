@@ -17,7 +17,7 @@
  * supply is refused rather than quoted — a quote the seller cannot honour is
  * worse than a refusal the buyer can act on.
  *
- * Chaapakhana: the ONDC item is the VARIANT, item id = product_variants.sku,
+ * Native layout: the ONDC item is the VARIANT, item id = product_variants.sku,
  * price = final_price, stock = SUM(inventory_stock.quantity_available).
  */
 const { settings } = require('./config');

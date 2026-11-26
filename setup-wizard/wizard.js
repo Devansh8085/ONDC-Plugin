@@ -115,11 +115,18 @@
         <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${dep.percent}"><i style="width:${dep.percent}%"></i></div>
       </section>`;
     }
+    if (!dep.missing && (dep.conflicts || []).length) {
+      return `<section class="deps bad"><span class="deps-ico">!</span><div class="deps-t"><b>Your site's packages need a look first</b>
+        ${dep.conflicts.map((c) => `<span>${esc(c)}</span>`).join('')}</div></section>`;
+    }
+    const list = (dep.list || []).map((d) => `<li><code>${esc(d.name)}@${esc(d.version)}</code> in <code>${esc(d.app)}</code> <span style="color:var(--tx3)">· ${esc(d.why)}</span></li>`).join('');
+    const tool = (dep.list || [])[0]?.tool || 'npm';
     return `<section class="deps ${dep.status === 'error' ? 'bad' : 'warn'}">
       <span class="deps-ico">${dep.status === 'error' ? '!' : icon('box')}</span>
-      <div class="deps-t"><b>${dep.missing} missing ${dep.missing === 1 ? 'dependency' : 'dependencies'} for the plugin</b>
-        <span>${dep.status === 'error' ? esc(dep.error || 'The install did not finish.') : 'Install them to continue. They are added to your project with npm.'}</span></div>
-      <button class="btn btn-p" data-act="deps-install">${dep.status === 'error' ? 'Try again' : 'Install now'}</button>
+      <div class="deps-t"><b>${dep.missing} ${dep.missing === 1 ? 'package' : 'packages'} to add for the plugin</b>
+        <span>${dep.status === 'error' ? esc(dep.error || 'The install did not finish.') : `These will be added with ${esc(tool)}. Packages your site already has are never changed or upgraded.`}</span>
+        ${list ? `<ul style="margin:6px 0 0 18px;font-size:12.5px">${list}</ul>` : ''}</div>
+      <button class="btn btn-p" data-act="deps-install">${dep.status === 'error' ? 'Try again' : 'Add them'}</button>
     </section>`;
   };
 
@@ -238,7 +245,7 @@
         <div class="right">
           ${d.mode === 'update' ? `<button class="btn btn-g" data-act="skip-install" ${d.ready ? '' : 'disabled'}>Keep v${esc(d.installed.version)} — Next</button>` : ''}
           ${d.mode === 'current'
-            ? `<button class="btn btn-p btn-lg" data-act="skip-install" ${d.ready ? '' : 'disabled'}>Next ${icon('chev')}</button>`
+            ? `<button class="btn btn-g" data-act="install" ${d.ready && !S.busy ? '' : 'disabled'}>${spinner('install', 'Repairing…') || 'Repair files'}</button><button class="btn btn-p btn-lg" data-act="skip-install" ${d.ready ? '' : 'disabled'}>Next ${icon('chev')}</button>`
             : `<button class="btn btn-p btn-lg" data-act="install" ${d.ready && !S.busy ? '' : 'disabled'}>${spinner('install', 'Installing…') || esc(action)}</button>`}
         </div>
       </div>`;
@@ -325,6 +332,8 @@
           <td>${t.ok ? badge('ok', 'Matches') : badge(t.optional ? 'warn' : 'bad', t.exists ? `${t.missing.length + t.problems.length} issue(s)` : 'Missing')}</td></tr>`).join('')}</tbody>
       </table></div></section>
       ${s.plugin.ok ? '' : `<div class="alert warn" style="align-items:center"><span style="flex:1">The plugin’s own tables are missing: ${esc([...s.plugin.missing_tables, ...s.plugin.missing_columns].join(', '))}.</span><button class="btn btn-dark btn-sm" data-act="migrate">${spinner('migrate', 'Creating…') || 'Create plugin tables'}</button></div>`}
+      ${s.plugin.conflicts && s.plugin.conflicts.length ? `<div class="alert bad"><b>Stopped to keep your data safe.</b>&nbsp;These tables are already in your database and were not made by the ONDC plugin: ${esc(s.plugin.conflicts.join(', '))}. Nothing was changed. Rename or remove them, then check again.</div>` : ''}
+      ${s.connector === 'none' ? `<div class="alert ok"><b>Your tables are not changed.</b>&nbsp;The plugin keeps its data in its own ondcp_ tables. It reads or writes your tables only after you connect them in the next step (MetaConsole Switch).</div>` : ''}
       ${s.connector === 'mapping' ? (s.mapping.ok
         ? `<div class="alert ok"><b>Connected through your data mapping.</b>&nbsp;The plugin reads and writes your own tables as they are${s.mapping.warnings.length ? ` (${s.mapping.warnings.length} note(s))` : ''}.</div>`
         : `<div class="alert bad"><b>Your data mapping has ${s.mapping.errors.length} error(s).</b>&nbsp;The MetaConsole Switch step fixes it.</div>`) : ''}`}
@@ -343,7 +352,7 @@
     const p = S.plan;
     const allowed = p ? p.statements.filter((x) => x.allowed) : [];
     const chosen = allowed.filter((x) => S.picked.has(x.id));
-    return `${embedded ? '<p class="hint" style="margin:-4px 0 0">MetaConsole AI drafts the SQL that makes your database fit the plugin. It may only add columns, indexes, tables and views — anything else is refused. Take a database backup before applying.</p>' : head('Step 6', 'MetaConsole AI', 'Drafts the SQL that makes your database fit the plugin.')}
+    return `${embedded ? '<p class="hint" style="margin:-4px 0 0">MetaConsole AI drafts the SQL that makes your database fit the plugin. It may only create the plugin&#39;s own ondcp_ tables and read-only ondcp_v_ views; your tables are never changed and anything else is refused. Take a database backup before applying.</p>' : head('Step 6', 'MetaConsole AI', 'Drafts the SQL that makes your database fit the plugin.')}
       <section class="card"><div class="card-b" style="display:grid;gap:16px">
         <div class="choices">
           ${['gemini', 'claude'].map((k) => `<button class="choice ${S.provider === k ? 'on' : ''}" data-act="provider" data-p="${k}"><b>${k === 'gemini' ? 'Gemini' : 'Claude'}</b><small>by ${k === 'gemini' ? 'Google' : 'Anthropic'}${a?.defaults ? ` · ${esc(a.defaults[k])}` : ''}</small></button>`).join('')}
@@ -374,7 +383,7 @@
         ${S.apply.results.map((r) => `<li><span class="mark ${r.ok ? 'ok' : 'bad'}">${r.ok ? '✓' : '!'}</span><span><span class="d mono">${esc(r.sql)}</span>${r.error ? `<br><span class="problem">${esc(r.error)}</span>` : ''}</span></li>`).join('')}</ul>
         <div style="margin-top:12px">${S.apply.schema.ready ? '<div class="alert ok"><b>Your database now matches.</b></div>' : `<div class="alert warn">${S.apply.schema.totals.blocking} table(s) still need attention.</div>`}</div></div></section>` : ''}
       <section class="card"><div class="card-h"><div><h2>Or paste SQL yourself</h2><p>Checked against the same rules before it can run.</p></div></div><div class="card-b">
-        <textarea class="inp mono" data-ai="manualSql" placeholder="ALTER TABLE products ADD COLUMN ondc_domain VARCHAR(20) NULL;">${esc(S.manualSql)}</textarea>
+        <textarea class="inp mono" data-ai="manualSql" placeholder="CREATE OR REPLACE VIEW ondcp_v_products AS SELECT id, name AS title FROM products;">${esc(S.manualSql)}</textarea>
         <div style="margin-top:10px"><button class="btn btn-g btn-sm" data-act="check-sql">Check & add to the list</button></div></div></section>
       ${embedded ? '' : `<div class="actions"><button class="btn btn-g" data-act="go" data-to="db">Back to database</button>
         <div class="right"><button class="btn btn-p" data-act="go" data-to="finish" ${S.schema?.ready ? '' : 'disabled'}>Next: finish ${icon('chev')}</button></div></div>`}`;
@@ -810,6 +819,7 @@
           ? `${S.catalog.publishable} of ${S.catalog.offered} ONDC-enabled product(s) can be published; ${S.catalog.held} held back: ${S.catalog.reasons.map((r) => `${esc(r.reason)} (${r.count})`).join(' · ')}. Does not block setup — after Finish, MetaConsole AI can fill them for you (ONDC → Switch → Fix with MetaConsole AI), or fill them in the product form.`
           : `All ${S.catalog.offered} ONDC-enabled product(s) can be published`}</span></span></li>` : ''}
       </ul></div></section>
+      <p class="hint" style="margin:14px 2px 0">Finish also deletes this <b>ONDC</b> setup folder, so the wizard cannot be run again on this site. To change settings later, use the ONDC console in your admin panel.</p>
       ${errorBox()}
       <div class="actions"><button class="btn btn-g" data-act="go" data-to="db">Back</button>
         <div class="right"><button class="btn btn-p btn-lg" data-act="finish" ${S.schema?.ready && !S.busy ? '' : 'disabled'}>${spinner('finish', 'Finishing…') || 'Finish setup'}</button></div></div>`;

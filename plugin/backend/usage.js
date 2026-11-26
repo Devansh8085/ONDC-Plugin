@@ -3,7 +3,7 @@
  *
  * The connector is wrapped once (connector/index.js): while the code runs for the network (a protocol call, a
  * callback, a push), every operation is counted with the rows it read or wrote. What the console itself reads is
- * not counted. Counts are kept in memory, added to ondc_switch_usage every few seconds, per hour.
+ * not counted. Counts are kept in memory, added to ondcp_switch_usage every few seconds, per hour.
  *
  * Counting never fails an operation: everything here is caught.
  */
@@ -40,7 +40,7 @@ const flush = async () => {
     waiting.clear();
     try {
       await pool.query(
-        `INSERT INTO ondc_switch_usage (hour, op, part, runs, rows_read, rows_written) VALUES ?
+        `INSERT INTO ondcp_switch_usage (hour, op, part, runs, rows_read, rows_written) VALUES ?
          ON DUPLICATE KEY UPDATE runs = runs + VALUES(runs), rows_read = rows_read + VALUES(rows_read), rows_written = rows_written + VALUES(rows_written)`,
         [batch.map(([key, v]) => [...key.split('|'), v.runs, v.read, v.written])],
       );
@@ -57,7 +57,7 @@ const flush = async () => {
   }
   if (Date.now() - prunedAt > 3600000) {
     prunedAt = Date.now();
-    await pool.query('DELETE FROM ondc_switch_usage WHERE hour < ?', [hourOf(Date.now() - KEEP_DAYS * 86400000)]);
+    await pool.query('DELETE FROM ondcp_switch_usage WHERE hour < ?', [hourOf(Date.now() - KEEP_DAYS * 86400000)]);
   }
 };
 
@@ -128,8 +128,8 @@ const report = async () => {
   const [rows, first] = await Promise.all([
     all(`SELECT op, part, SUM(runs) AS runs, SUM(rows_read) AS r, SUM(rows_written) AS w,
            SUM(IF(hour >= ?, runs, 0)) AS runs1, SUM(IF(hour >= ?, rows_read, 0)) AS r1, SUM(IF(hour >= ?, rows_written, 0)) AS w1
-         FROM ondc_switch_usage WHERE hour >= ? GROUP BY op, part`, [day, day, day, hourOf(Date.now() - 7 * 86400000)]),
-    all('SELECT MIN(hour) AS h FROM ondc_switch_usage'),
+         FROM ondcp_switch_usage WHERE hour >= ? GROUP BY op, part`, [day, day, day, hourOf(Date.now() - 7 * 86400000)]),
+    all('SELECT MIN(hour) AS h FROM ondcp_switch_usage'),
   ]);
   return {
     since: first[0] && first[0].h ? `${first[0].h}:00:00.000Z` : null,

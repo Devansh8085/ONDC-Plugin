@@ -32,7 +32,7 @@ const listAll = async () => {
   const [sellers, products, orderRows] = await Promise.all([
     providers.list(),
     catalog.loadCatalogProducts({ includeDisabled: true }),
-    all('SELECT provider_id, COUNT(*) AS n FROM ondc_orders WHERE provider_id IS NOT NULL GROUP BY provider_id'),
+    all('SELECT provider_id, COUNT(*) AS n FROM ondcp_orders WHERE provider_id IS NOT NULL GROUP BY provider_id'),
   ]);
   const orders = new Map(orderRows.map((r) => [r.provider_id, Number(r.n)]));
   const tally = new Map();
@@ -65,7 +65,7 @@ const setActive = async (req) => {
 /* ───────────── setup ───────────── */
 
 const readMapping = () => {
-  if (!fs.existsSync(connectorIndex.MAPPING_FILE)) throw fail(409, 'This site has no data mapping yet. Set it up first: Settings → Run setup again → MetaConsole Switch.');
+  if (!fs.existsSync(connectorIndex.MAPPING_FILE)) throw fail(409, 'This site has no data mapping yet. Set it up first: Switch → MetaConsole AI → Data mapping.');
   return JSON.parse(fs.readFileSync(connectorIndex.MAPPING_FILE, 'utf8'));
 };
 

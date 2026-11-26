@@ -3,6 +3,8 @@ import { Navigate } from 'react-router-dom';
 import { Lock, Network } from 'lucide-react';
 import { useOndcSetup } from './setupState';
 import { FrameFallback, PageFallback } from './components/OndcLoader';
+// every Tailwind class the console uses, built into the plugin (tools/build-css.cjs): works on sites without Tailwind
+import './ondc.tw.css';
 
 /*
  * ONDC plugin manifest — read by src/plugins/index.js, which adds everything here to the admin panel:
@@ -26,10 +28,14 @@ const Pending = () => (
   </div>
 );
 
-/** Shows a console page only once setup is finished; the wizard itself is always open (Settings → Run setup again). */
+/** Shows a console page only once setup is finished; the wizard only until then (it is closed for good after). */
 const Gate = ({ id, children }) => {
   const setup = useOndcSetup();
-  if (id === SETUP_ID || setup.completed) return children;
+  if (id === SETUP_ID) {
+    if (setup.loading) return <PageFallback />;
+    return setup.completed ? <Navigate to="/admin/ondc" replace /> : children;
+  }
+  if (setup.completed) return children;
   if (setup.loading) return <PageFallback />;
   return setup.canSetup ? <Navigate to={SETUP_ROUTE} replace /> : <Pending />;
 };
@@ -73,8 +79,7 @@ export default {
   // every page needs the 'ondc' permission (the backend half of the plugin adds it to Staff & roles)
   pages: [...PAGES.map((p) => ({ ...p, permission: 'ondc' })), { ...SETUP, permission: 'admin' }],
 
-  // sidebar: until setup is finished only the wizard is listed; after it, only the console
-  // (the wizard stays reachable from Settings → Run setup again)
+  // sidebar: until setup is finished only the wizard is listed; after it, only the console (the wizard is closed)
   useNavFilter: () => {
     const setup = useOndcSetup();
     return (id) => {

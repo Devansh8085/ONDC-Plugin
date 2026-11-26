@@ -32,7 +32,7 @@ const listOf = (order) => {
 const buyerTerms = async () => {
   const rows = await all(
     `SELECT m.payload, m.action, m.created_at, t.bap_id
-       FROM ondc_messages m JOIN ondc_transactions t ON t.transaction_id = m.transaction_id
+       FROM ondcp_messages m JOIN ondcp_transactions t ON t.transaction_id = m.transaction_id
       WHERE m.direction = 'BAP' AND m.action IN ('init', 'confirm') AND t.bap_id IS NOT NULL
       ORDER BY m.id DESC LIMIT 500`,
   );

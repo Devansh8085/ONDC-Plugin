@@ -1,0 +1,5 @@
+# local to this machine: never shared with the plugin
+ondc.project.json
+backups/
+.ondc-map.json
+node_modules/

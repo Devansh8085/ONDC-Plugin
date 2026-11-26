@@ -1,7 +1,7 @@
 /**
  * BPP terms — the seller-side terms sent to buyer apps in the bpp_terms tag.
  *
- * Saved from the console into ondc_plugin_state and laid over the .env values when the plugin starts; without
+ * Saved from the console into ondcp_state and laid over the .env values when the plugin starts; without
  * a saved value the .env one is used. An order keeps the terms it was confirmed with (order.js), so a change
  * here applies to new orders only. The tax numbers are not edited here: they come from the plugin .env, or
  * from the seller on a multi-vendor site.

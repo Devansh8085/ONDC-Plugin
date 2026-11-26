@@ -141,16 +141,16 @@ const startRun = async (req) => {
 
 const official = async () => all(
   `SELECT t.transaction_id, t.bap_id, t.domain, t.updated_at AS last_at,
-          (SELECT COUNT(*) FROM ondc_messages m WHERE m.transaction_id = t.transaction_id) AS calls
-     FROM ondc_transactions t
+          (SELECT COUNT(*) FROM ondcp_messages m WHERE m.transaction_id = t.transaction_id) AS calls
+     FROM ondcp_transactions t
     WHERE t.bap_id IS NOT NULL AND t.bap_id <> ?
     ORDER BY t.updated_at DESC LIMIT 50`, [identity.testBapId()],
 );
 
 const officialDetail = async (req) => {
   const id = String(req.params.txnId);
-  const txn = await one('SELECT domain FROM ondc_transactions WHERE transaction_id = ?', [id]);
-  const rows = await all('SELECT id, action, direction, http_status, response_ack, payload, created_at FROM ondc_messages WHERE transaction_id = ? ORDER BY id LIMIT 200', [id]);
+  const txn = await one('SELECT domain FROM ondcp_transactions WHERE transaction_id = ?', [id]);
+  const rows = await all('SELECT id, action, direction, http_status, response_ack, payload, created_at FROM ondcp_messages WHERE transaction_id = ? ORDER BY id LIMIT 200', [id]);
   const checkable = txn && specs.listDomains().includes(txn.domain);
   return rows.map(({ payload: raw, ...row }) => {
     const payload = json(raw, null);
@@ -166,9 +166,9 @@ const testIds = async () => {
   const col = async (sql) => (await all(sql, [bap])).map((r) => r.v);
   return {
     bap,
-    orders: await col('SELECT order_id AS v FROM ondc_orders WHERE bap_id = ?'),
-    issues: await col('SELECT issue_id AS v FROM ondc_issues WHERE bap_id = ?'),
-    txns: await col('SELECT transaction_id AS v FROM ondc_transactions WHERE bap_id = ?'),
+    orders: await col('SELECT order_id AS v FROM ondcp_orders WHERE bap_id = ?'),
+    issues: await col('SELECT issue_id AS v FROM ondcp_issues WHERE bap_id = ?'),
+    txns: await col('SELECT transaction_id AS v FROM ondcp_transactions WHERE bap_id = ?'),
   };
 };
 const testData = async () => {
@@ -191,10 +191,10 @@ const deleteTestData = async () => {
         rows += r.affectedRows;
       }
     };
-    await del('ondc_issue_actions', 'issue_id', t.issues);
-    await del('ondc_settlements', 'order_id', t.orders);
-    await del('ondc_messages', 'transaction_id', t.txns);
-    for (const table of ['ondc_issues', 'ondc_ratings', 'ondc_catalog_rejections', 'ondc_orders', 'ondc_transactions', 'ondc_bap_controls']) await del(table, 'bap_id', [t.bap]);
+    await del('ondcp_issue_actions', 'issue_id', t.issues);
+    await del('ondcp_settlements', 'order_id', t.orders);
+    await del('ondcp_messages', 'transaction_id', t.txns);
+    for (const table of ['ondcp_issues', 'ondcp_ratings', 'ondcp_catalog_rejections', 'ondcp_orders', 'ondcp_transactions', 'ondcp_bap_controls']) await del(table, 'bap_id', [t.bap]);
     await conn.commit();
   } catch (err) {
     await conn.rollback();

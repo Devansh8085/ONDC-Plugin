@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Database, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
+import { Database, ShieldAlert, Trash2 } from 'lucide-react';
 import { useOndcMaintenanceTables, useOndcStatus, useTruncateOndcTables, usePurgeOndcLogs, ondcErrorMessage } from '../api';
-import { ErrorNote, NodeIdentityGrid, Note, Section, Spinner, cn, smallInput, btn } from './ondcUi';
 import { useOndcSetup } from '../setupState';
-import { ONDC_BASE } from './constants';
+import { ErrorNote, NodeIdentityGrid, Note, Section, Spinner, cn, smallInput, btn } from './ondcUi';
+import { OndcUninstall } from './OndcUninstall';
 
 /*
  * Node profile plus the storage maintenance utility.
@@ -47,21 +46,11 @@ export function OndcSettingsPage() {
     purge.mutate(d);
   };
 
-  const node = status.data?.node;
   const setup = useOndcSetup();
+  const node = status.data?.node;
 
   return (
     <div className="space-y-5">
-      {setup.canSetup && (
-        <Section
-          title="Setup wizard"
-          bodyClassName="hidden"
-          icon={RotateCcw}
-          subtitle="Re-check credentials and the database, or change how the plugin reads your tables (data mapping). The console stays open while you do."
-          actions={<Link to={`${ONDC_BASE}/install`} className={btn.primary}><RotateCcw size={14} /> Run setup again</Link>}
-        />
-      )}
-
       <Section
         title="Node profile"
         subtitle={<>Read from the server environment. Change these in the server&apos;s <code className="bg-[#F4EEE4] px-1 rounded">.env</code> and restart the backend — they are the identity the registry knows, so they are deliberately not editable from a browser.</>}
@@ -139,7 +128,7 @@ export function OndcSettingsPage() {
                 and cannot be rebuilt from the network, so only an administrator can clear them.
               </p>
             )}
-            {picked.includes('ondc_transactions') && !picked.includes('ondc_messages') && (
+            {picked.includes('ondcp_transactions') && !picked.includes('ondcp_messages') && (
               <p className="text-xs text-amber-900 mt-1">Message payloads will be cleared too — a payload trail without its transaction cannot be read.</p>
             )}
             <div className="flex flex-wrap items-center gap-2 mt-3">
@@ -166,6 +155,8 @@ export function OndcSettingsPage() {
           </Note>
         )}
       </Section>
+
+      <OndcUninstall />
     </div>
   );
 }
