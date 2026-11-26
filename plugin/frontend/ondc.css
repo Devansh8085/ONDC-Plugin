@@ -657,3 +657,55 @@
 /* ---------- The site's alerts, while the ONDC dashboard is open: 10px from the top and the right ---------- */
 html:has(.o-shell) .Toastify__toast-container { top: 10px !important; right: 10px !important; left: auto !important; bottom: auto !important; margin: 0 !important; padding: 0 !important; transform: none !important; max-width: calc(100vw - 20px); z-index: 2000 !important; }
 html:has(.o-shell) .Toastify__toast-container .Toastify__toast { margin-top: 0; margin-right: 0; margin-left: 0; }
+
+/* ───────────── Buyer app analytics ───────────── */
+.ondc-ui .ba-check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.ondc-ui .ba-h { margin: 0 0 12px; font-size: 14px; font-weight: 700; color: var(--tx); }
+.ondc-ui .ba-sec { margin-top: 22px; }
+.ondc-ui .ba-sec h4 { margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--tx); }
+.ondc-ui .ba-mini th, .ondc-ui .ba-mini td { padding-top: 8px; padding-bottom: 8px; }
+.ondc-ui .ba-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 120px; align-items: center; gap: 12px; padding: 6px 0; font-size: 13px; color: var(--tx2); border-bottom: 1px solid var(--bd); }
+.ondc-ui .ba-row b { color: var(--tx); font-variant-numeric: tabular-nums; }
+.ondc-ui .ba-row .us-bar { margin-top: 0; width: 100%; }
+/* funnel: one hue, the bar's length is the count */
+.ondc-ui .ba-funnel { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ondc-ui .ba-funnel li { display: grid; grid-template-columns: 110px minmax(0, 1fr) 150px; align-items: center; gap: 12px; font-size: 13px; }
+.ondc-ui .ba-fl { color: var(--tx2); }
+.ondc-ui .ba-ft { height: 14px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+.ondc-ui .ba-ft i { display: block; height: 100%; border-radius: 4px; background: var(--c); }
+.ondc-ui .ba-fv { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.ondc-ui .ba-fv b { color: var(--tx); }
+.ondc-ui .ba-fv small { color: var(--tx3); font-size: 11.5px; }
+/* orders per day: bars from a zero baseline, 2px apart, value on hover or focus */
+.ondc-ui .ba-chart { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 140px auto; gap: 4px 8px; margin: 0; }
+.ondc-ui .ba-yt { display: flex; flex-direction: column; justify-content: space-between; font-size: 11px; color: var(--tx3); text-align: right; font-variant-numeric: tabular-nums; }
+.ondc-ui .ba-bars { display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--bd2); min-width: 0; }
+.ondc-ui .ba-b { position: relative; flex: 1 1 0; min-width: 2px; height: 100%; display: flex; align-items: flex-end; outline: none; }
+.ondc-ui .ba-b i { display: block; width: 100%; border-radius: 4px 4px 0 0; background: var(--c); }
+.ondc-ui .ba-b:hover i, .ondc-ui .ba-b:focus-visible i { background: var(--c-h); }
+.ondc-ui .ba-b:hover::after, .ondc-ui .ba-b:focus-visible::after {
+  content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 5; white-space: nowrap;
+  padding: 6px 9px; border-radius: 8px; background: #18181B; color: #fff; font-size: 12px; font-weight: 500; box-shadow: var(--sh); pointer-events: none;
+}
+.ondc-ui .ba-xt { grid-column: 2; display: flex; justify-content: space-between; font-size: 11px; color: var(--tx3); }
+.ondc-ui .ba-gap { margin-top: 16px; padding: 20px; }
+.ondc-ui .ba-sec, .ondc-ui .ba-sec .ol-scroll { min-width: 0; max-width: 100%; }
+.ondc-ui .ba-mini .ol-clip { max-width: 340px; }
+.ondc-ui .ba-b { max-width: 40px; }
+.ondc-ui .ba-bars { justify-content: space-between; }
+@media (max-width: 640px) {
+  .ondc-ui .ba-funnel li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+  .ondc-ui .ba-ft { grid-column: 1 / -1; grid-row: 2; }
+  .ondc-ui .ba-fv { grid-column: 2; grid-row: 1; flex-direction: row; gap: 8px; align-items: baseline; }
+  .ondc-ui .ba-row { grid-template-columns: minmax(0, 1fr) auto 64px; }
+  .ondc-ui .ba-mini .ol-clip { max-width: 150px; }
+  .ondc-ui .ba-mini th, .ondc-ui .ba-mini td { padding-left: 8px; padding-right: 8px; }
+}
+.ondc-ui .ba-ph { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.ondc-ui .ba-app { font-weight: 600; color: var(--tx); max-width: 220px; }
+.ondc-ui .ba-acts { display: flex; gap: 6px; justify-content: flex-end; }
+.ondc-ui .ba-block { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 14px; padding: 18px 20px; margin-bottom: 16px; border-color: #F3C2C8; }
+.ondc-ui .ba-block h4 { margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--tx); }
+.ondc-ui .ba-block label { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--tx2); }
+.ondc-ui .ba-block-a { display: flex; gap: 8px; }
+@media (max-width: 900px) { .ondc-ui .ba-block { grid-template-columns: 1fr; align-items: stretch; } }

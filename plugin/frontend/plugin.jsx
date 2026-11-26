@@ -100,6 +100,8 @@ export default {
     ['ondc-health', '/admin/ondc/health'],
     ['ondc-dashboard', '/admin/ondc/dashboard'],
     ['ondc-buyer-apps', '/admin/ondc/buyer-app-terms'],
+    // the analytics live on the Buyer apps page
+    ['ondc-buyer-apps', '/admin/ondc/buyer-analytics'],
     ['ondc-terms', '/admin/ondc/bpp-terms'],
     ['ondc-buyer-apps', '/admin/ondc/bap-terms'],
     ['ondc-catalogue', '/admin/ondc/visibility']

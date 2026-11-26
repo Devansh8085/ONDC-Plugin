@@ -25,7 +25,7 @@ const readMini = () => { try { return localStorage.getItem(MINI_KEY) === '1'; } 
 // what the bubble beside a folded menu item says under its name
 const HINTS = {
   Dashboard: 'Node health and today’s numbers', Orders: 'Orders from buyer apps', Catalogue: 'Products offered on ONDC', Providers: 'Sellers, on or off',
-  'IGM Issues': 'Buyer complaints and deadlines', Settlements: 'Payments and reconciliation', 'Buyer Apps': 'Who calls us, and blocking', 'Request Monitor': 'Live traffic per endpoint',
+  'IGM Issues': 'Buyer complaints and deadlines', Settlements: 'Payments and reconciliation', 'Buyer Apps': 'Business per buyer app, and blocking', 'Request Monitor': 'Live traffic per endpoint',
   'Transaction Logs': 'From search to track', 'API Logs': 'Every message, in and out', 'API Status': 'What this node implements', Workbench: 'Run ONDC’s test flows',
   'BPP Terms': 'Terms sent with every order', Switch: 'How the plugin is connected', Settings: 'Node profile and storage', 'Setup wizard': 'Finish the setup',
   'Back to admin panel': 'Leave the ONDC dashboard', 'Expand menu': 'Show the names again', 'Collapse menu': 'Keep only the icons'

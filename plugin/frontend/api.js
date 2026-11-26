@@ -127,6 +127,12 @@ export const ondcTxnLogsApi = {
   remove: (body) => post('/txn-logs/delete', body)
 };
 
+/** Buyer app analytics (read-only): every buyer app's funnel and sales, and one app in detail. */
+export const ondcBuyerAnalyticsApi = {
+  list: (params) => get(`/buyer-analytics?${listQuery(params)}`),
+  detail: (bapId, params) => get(`/buyer-analytics/${enc(bapId)}?${listQuery(params)}`)
+};
+
 /** API logs: the list has no payloads; one message has. */
 export const ondcLogsApi = {
   list: (params) => get(`/api-logs?${listQuery(params)}`),

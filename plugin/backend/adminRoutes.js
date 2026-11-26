@@ -58,6 +58,8 @@ router.use('/mapping-advice', require('./install/advice').router());
 
 // Transaction Logs page: one row per transaction
 router.use('/txn-logs', require('./transactionLogs').router());
+// Buyer app analytics (read-only)
+router.use('/buyer-analytics', require('./buyerAnalytics').router);
 
 // API Logs page: one row per message
 router.use('/api-logs', require('./apiLogs').router());

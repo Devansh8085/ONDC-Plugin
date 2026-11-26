@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Buyer app analytics** (Network → Buyer Analytics): per buyer app, over a period and by domain or city, the funnel from
+  search to cart, checkout and order, carts that became orders, sales (cancelled orders left out), average order, cancellations,
+  failed messages and answer time, with orders per day. Each app opens to its funnel, the products it ordered and left in the
+  cart, its cities, cancellation reasons and errors. CSV export; the Workbench's test buyer only when asked for. Read-only.
 - **Installs on any website:** every backend (CommonJS, ES modules, TypeScript) is connected the same way, through a generated
   `plugins.bridge` file mounted before the body parsers. No `requirePermission`, shared pool or axios client is needed: the
   plugin opens its own connection from the site's `.env`, checks roles itself (`ONDC_ROLE_FIELD`), and brings a small API
